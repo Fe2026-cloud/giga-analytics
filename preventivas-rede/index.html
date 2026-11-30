@@ -328,6 +328,7 @@
     <div class="topbar-bar">
       <div class="origem" id="origem"></div>
       <div class="topbar-actions">
+        <button class="btn" id="btnPpt" title="Gera uma apresentação PowerPoint no modelo GIGA+ com os números e gráficos dos filtros atuais"><svg class="i"><use href="#i-upload"/></svg>Gerar apresentação (PPT)</button>
         <button class="btn" id="btnCarregar" title="Envia a planilha para a nuvem (operador/admin) ou carrega só neste navegador"><svg class="i"><use href="#i-import"/></svg>Carregar nova planilha</button>
         <button class="btn" id="btnRestaurar" style="display:none">↩ Voltar aos dados originais</button>
         <input type="file" id="arq" accept=".xlsx,.xls,.csv" hidden>
@@ -1121,6 +1122,21 @@ function rAcoes(S) {
   const ord = { alta: 0, media: 1, baixa: 2 }, nm = { alta: 'Prioridade alta', media: 'Prioridade média', baixa: 'Prioridade baixa' };
   $('#recs').innerHTML = R.sort((a, b) => ord[a.p] - ord[b.p]).map(x => `<div class="rc ${x.p}"><h4><span>${x.h}</span><span class="tag">${x.t}</span></h4><p>${x.d}</p><p style="margin-top:6px;font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase">${nm[x.p]}</p></div>`).join('');
 }
+
+/* ---------- Apresentação PPT (modelo GIGA+) ---------- */
+$('#btnPpt').onclick = async () => {
+  const b = $('#btnPpt'), txt = b.innerHTML;
+  b.disabled = true;
+  try {
+    const sc = document.createElement('script'); sc.src = 'ppt-giga.js?v=1';
+    if (typeof window.gerarPptGiga !== 'function') await new Promise((ok, er) => { sc.onload = ok; sc.onerror = () => er(new Error('Não consegui carregar o gerador de apresentação.')); document.head.appendChild(sc); });
+    const { pptx, nome } = await window.gerarPptGiga(
+      { S: filtrados(), TODOS, FIM, F, fmt, fmt1, pct, dd, ddy, uniq, agrupa, sum, semanasDe, diasDe, tiposEm, leituras, urlEspelho, addDias, dowOf },
+      m => { b.textContent = m; });
+    await pptx.writeFile({ fileName: nome });
+  } catch (e) { aviso('Não foi possível gerar a apresentação: ' + (e.message || e)); console.error(e); }
+  b.innerHTML = txt; b.disabled = false;
+};
 
 /* ---------- Início ---------- */
 function iniciar() {
