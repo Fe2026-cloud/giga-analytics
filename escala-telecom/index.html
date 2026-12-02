@@ -562,6 +562,10 @@ td.c.whoje:not(.tdy):not(.wsel){background-image:linear-gradient(color-mix(in sr
     <label class="chk"><input type="checkbox" id="pdSoT1"> Só no 1º turno</label>
     <label class="chk"><input type="checkbox" id="pdAlt"> Alterna folga sáb/dom + 1 folga na semana</label>
   </div>
+  <div id="pdRefazBox">
+    <div class="chks"><label class="chk"><input type="checkbox" id="pdRefaz"> Refazer a escala da equipe a partir de</label><input type="date" id="pdRefazDe" style="width:auto"></div>
+    <p class="hint">Refaz a escala dos colegas da mesma equipe da semana dessa data em diante, já com as regras acima. Ajustes manuais continuam valendo. Marcar “Só no 1º turno” troca os T2 já lançados desta pessoa por T1. Dá para desfazer.</p>
+  </div>
   <div>
     <span style="font-size:12px;color:var(--text-2)">Folgas fixas</span>
     <div class="chks" id="pdFix"></div>
@@ -2263,6 +2267,7 @@ function openPerson(pid){
   $('#pdNoSA').checked=!!(p&&p.noSA);$('#pdSoT1').checked=!!(p&&p.soT1);$('#pdAlt').checked=!!(p&&p.altFds);
   $('#pdFix').innerHTML=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].map((n,d)=>`<label class="chk"><input type="checkbox" data-d="${d}"${p&&p.fixOff&&p.fixOff.includes(d)?' checked':''}> ${n}</label>`).join('');
   $('#pdDel').hidden=!p;
+  $('#pdRefazBox').hidden=!p||!S.gen.length;$('#pdRefaz').checked=false;$('#pdRefazDe').min=INICIO_S;$('#pdRefazDe').value=remDataPadrao();
   $('#dlgPerson').showModal();
 }
 $('#pdGa').addEventListener('change',()=>{const t=CONT[$('#pdGa').value.trim()];if(t)$('#pdGaTel').value=t});
@@ -2357,7 +2362,7 @@ $('#fPerson').addEventListener('submit',e=>{
     p={id:Math.max(0,...S.people.map(x=>x.id))+1,cidade:B.nome,area:B.area,regional:S.people[0]?S.people[0].regional:'',tag:'',status:'Ativo'};
     S.people.push(p);byId.set(p.id,p);
   }
-  const eraVaga=!novo&&isVaga(p);
+  const eraVaga=!novo&&isVaga(p),eraSoT1=!!p.soT1;
   Object.assign(p,{nome,tel:$('#pdTel').value.trim(),micro:$('#pdMicro').value.trim(),placa:$('#pdPlaca').value.trim().toUpperCase(),ga,go,gestorArea:ga});
   if(!p.placa)delete p.placa;
   p.exp=$('#pdExp').value;p.saPeso=Math.min(10,Math.max(.5,parseFloat($('#pdPeso').value)||1));
@@ -2369,8 +2374,15 @@ $('#fPerson').addEventListener('submit',e=>{
   if(novo){ // semanas já geradas: segunda a sexta no 1º turno, sáb/dom de folga (ajuste depois)
     S.gen.forEach(w=>{for(let d=0;d<7;d++)S.grid[p.id+'|'+iso(addD(parse(w),d))]={t:d<5?sid(0):'F'}});
   }
+  let trocados=0;
+  if(!novo&&p.soT1&&!eraSoT1){   // passou a fazer só o 1º turno: os T2 já lançados viram T1
+    Object.keys(S.grid).forEach(k=>{const [pid,ds]=k.split('|');if(+pid===p.id&&ds>=INICIO_S&&S.grid[k].t===sid(1)){S.grid[k].t=sid(0);trocados++}});
+  }
+  const refazDe=$('#pdRefazDe').value,refaz=!novo&&!$('#pdRefazBox').hidden&&$('#pdRefaz').checked&&refazDe>=INICIO_S&&refazDe<=FIM_S;
   if(eraVaga&&!/(^|[^a-z])vaga([^a-z]|$)/i.test(nome)){p.status='Ativo';regenerarGrupo(p.grupo||'',remDataPadrao())}   // vaga preenchida: entra na escala dos colegas
+  else if(refaz)regenerarGrupo(p.grupo||'',refazDe);
   syncFilters();changed();renderNav();
+  if(refaz||trocados){toast(`Dados salvos.${trocados?` ${trocados} T2 de ${nome.split(' ')[0]} trocado${trocados>1?'s':''} por T1.`:''}${refaz?` Escala da equipe refeita de ${br(iso(monday(parse(refazDe))))} em diante.`:''}`,true);return}
   toast(eraVaga&&p.status==='Ativo'?`${nome} ocupa a vaga; escala da cidade/equipe refeita de ${br(remDataPadrao())}.`:novo?`${nome} adicionado(a). Semanas já geradas ficam seg–sex no 1º turno; ajuste ou use "Recriar escala".`:'Dados salvos.',true);
 });
 $('#fAl').addEventListener('change',e=>{filters.onlyIssues=e.target.checked;render()});
