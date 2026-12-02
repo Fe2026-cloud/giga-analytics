@@ -212,7 +212,7 @@
   /* ---------------------------------------------------------------- sincronização */
   function status(t, tipo) { const el = $('#nvStatus'); if (el) { el.textContent = t; el.className = 'nv-pill ' + (tipo || ''); } }
   N.salvou = function (id, js) {
-    if (N.modo !== 'nuvem' || !podeEditar(id)) return;
+    if (N.modo !== 'nuvem' || !podeEditar(id) || N.recebendo) return;   // N.recebendo: acabamos de baixar a versão da nuvem; regravá-la só faria outra versão e acordaria os outros painéis abertos (loop)
     N.pendente[id] = js; clearTimeout(N.timer[id]); N.timer[id] = setTimeout(() => enviar(id), 1500); status('Salvando…');
   };
   async function enviar(id) {
@@ -238,7 +238,7 @@
     if (!data) return;
     try { localStorage.setItem(boardKey(id), JSON.stringify(data.estado)); } catch (e) { }
     N.versoes[id] = data.versao;
-    if (window.__escala && window.__escala.B && window.__escala.B.id === id) window.__escala.openBoard(id);
+    if (window.__escala && window.__escala.B && window.__escala.B.id === id) { N.recebendo = true; try { window.__escala.openBoard(id); } finally { N.recebendo = false; } }
     status('✓ Atualizado', 'ok');
   }
   function tempoReal() {
