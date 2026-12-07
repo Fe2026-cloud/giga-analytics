@@ -702,7 +702,9 @@ try{CONT=JSON.parse(localStorage.getItem(CONTKEY)||'{}')||{}}catch(e){CONT={}}
 const saveCont=()=>{try{localStorage.setItem(CONTKEY,JSON.stringify(CONT))}catch(e){}};
 
 const defSettings=()=>{const d=defSettings0();if(B.motor==='field'&&B.cfg)Object.assign(d,JSON.parse(JSON.stringify(B.cfg)));return d};
-const defSettings0=()=>B.motor==='rede'?Object.assign({
+const ehGestor=()=>B.motor==='gestor';
+const defSettings0=()=>ehGestor()?{motor:'gestor',minSA:0,maxBlock:7,saShift:'T1',saJanela:'conforme a escala',domAutoSA:false,maxHE:2,inter:11,maxConsec:7,jornada:'08:00',intervalo:'01:00',domOff:0,minT1:0,minT2:0,minT1Dom:0,minT2Dom:0,
+  shifts:[{id:'T1',nome:'Normal',ini:'08:00'},{id:'T2',nome:'Abertura',ini:'07:00'}]}:B.motor==='rede'?Object.assign({
   motor:'rede',minSA:2,maxBlock:5,saShift:'T1',saJanela:'19:24–23:59 e 00:01–06:00',domAutoSA:false,
   maxHE:2,inter:11,maxConsec:5,jornada:'08:24',intervalo:'01:00',
   domOff:4,minT1:2,minT2:2,minT1Dom:2,minT2Dom:0,
@@ -773,7 +775,7 @@ function aplicarFolgaVespera(){
 }
 /* ---------- Rede Externa: sobreaviso no domingo conta como FOLGA (gravado como t:'F' + sa; a célula mostra F com o selo SA).
    O técnico pode ser acionado (se trabalhar, é remunerado). Assim a semana fica com 1 folga de seg. a sáb. + o domingo ---------- */
-const saDom=(t,ds)=>B.frente==='re'&&t==='F'&&parse(ds).getDay()===0;
+const saDom=(t,ds)=>t==='F'&&(ehGestor()||(B.frente==='re'&&parse(ds).getDay()===0));
 const contaSA=(c,st)=>c.sa&&((isWork(c)&&c.t===st.saShift)||c.auto||c.fsa);
 function aplicarDomingoSA(){
   if(B.frente!=='re'||!S.gen.length)return;
@@ -898,6 +900,28 @@ function aplicarRodizioField(desde,soGrupo){
   });
   CC.clear();
 }
+/* GA de plantão da semana: quem está em sobreaviso/acionamento na aba Gestores; sem a aba salva, vale o que veio da planilha */
+function gaPlantao(seg){
+  try{
+    const o=ehGestor()?S:JSON.parse(localStorage.getItem(boardKey('ge'))||'null');
+    if(o&&o.grid&&o.people){
+      const n=p=>[0,1,2,3,4,5,6].filter(i=>{const c=o.grid[p.id+'|'+iso(addD(parse(seg),i))];return c&&c.sa}).length;
+      const m=o.people.map(p=>[n(p),p.nome]).sort((a,b)=>b[0]-a[0])[0];
+      if(m&&m[0])return m[1];
+      if(Object.keys(o.grid).length)return '';
+    }
+  }catch(e){}
+  return PLANTAO_GA[seg]||'';
+}
+function semearGestores(){
+  if(typeof GA_ESCALA==='undefined')return;
+  const COD={'1':{t:'T1'},'2':{t:'T2'},'S':{t:'T1',sa:true},'A':{t:'F',sa:true},'F':{t:'F'},'V':{t:'FE'}},ini=parse(GA_ESCALA.ini);
+  S.people.forEach(p=>{
+    const i=(typeof GA_INFO!=='undefined'?GA_INFO:[]).find(x=>x.nome===p.nome);if(i){p.grupo=i.grupo;p.area='GESTORES DE ÁREA';if(i.tel&&!p.tel)p.tel=i.tel}
+    [...(GA_ESCALA.dias[p.nome]||'')].forEach((c,k)=>{const key=p.id+'|'+iso(addD(ini,k));if(COD[c]&&!S.grid[key])S.grid[key]=Object.assign({m:1},COD[c])});
+  });
+  CC.clear();
+}
 /* célula resolvida: o que está gravado na grade + sobreaviso automático de domingo */
 function cellI(p,ds){
   const k=p.id+'|'+ds;let c=CC.get(k);
@@ -905,7 +929,7 @@ function cellI(p,ds){
   if(!c&&isVaga(p)){c={t:'F',he:0,sa:false,m:false,auto:false,vaga:true};CC.set(k,c)}
   if(!c){
     const g=S.grid[k];
-    c={t:g?g.t:'F',he:g&&g.he||0,sa:!!(g&&g.sa),m:!!(g&&g.m),auto:false};
+    c={t:g?g.t:(ehGestor()?'-':'F'),he:g&&g.he||0,sa:!!(g&&g.sa),m:!!(g&&g.m),auto:false};
     c.fsa=c.sa&&saDom(c.t,ds);   // domingo de folga em sobreaviso
     if(S.settings.domAutoSA&&c.t===S.settings.saShift&&parse(ds).getDay()===0){c.sa=true;c.auto=true}
     CC.set(k,c);
@@ -1605,6 +1629,7 @@ function ensureWeeks(from,to){
     if(w0>last)w0=addD(last,7);
   }
   for(let w=w0;w<=w1;w=addD(w,7)){
+    if(!S.gen.includes(iso(w))&&ehGestor()){S.gen.push(iso(w));made=true;continue}
     if(!S.gen.includes(iso(w))){(S.settings.grupos?genWeekGrupos:S.settings.costa?genWeekCostaBoard:({field:genWeekField,rede:genWeekRede}[S.settings.motor]||genWeek))(w);made=true}
   }
   if(made)save();
@@ -1630,6 +1655,7 @@ function projetar(){
     ensureWeeks(INICIO_D,FIM_D);
     keep.forEach(([k,v])=>{S.grid[k]=v});
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
+  if(ehGestor()){if(!S.settings.semeado){semearGestores();S.settings.semeado=1}CC.clear();save();return}
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
@@ -1804,6 +1830,7 @@ function validate(from,to,only){
       if(!GR&&wd===0&&!ehField()){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
     }
   }
+  if(ehGestor()){out.issues=[];out.mark=new Map()}   // gestores: sem regras automáticas
   return out;
 }
 
@@ -1907,7 +1934,7 @@ ${i.offN.map(short).join(', ')||'—'}`)}">${i.offF}</td>`}
   {   // total em jornada por frente: Rede Externa (Sul + Norte + Infra) e Field (Sul + Norte); não segue os filtros
     const falta=[...new Set(SOMA.flatMap(g=>g.ids))].filter(x=>x!==B.id&&!(x in OUT));
     if(falta.length){const x=falta[0];OUT[x]=null;setTimeout(()=>{OUT[x]=contarOutra(x);render()},60)}
-    SOMA.forEach(g=>{
+    (ehGestor()?[]:SOMA).forEach(g=>{
       const pronto=g.ids.every(x=>x===B.id||OUT[x]);
       h+=`<tr class="${g.cls}"><th class="nm" title="Soma dos colaboradores em jornada: ${esc(g.ids.map(x=>BOARDS[x].nome).join(' + '))}. Não é afetada pelos filtros">${g.nome} <small>${g.sub}</small></th>`;
       for(const d of days){const i=V.day[ds(d)];if(!i||i.pre){h+='<td class="cv pre"></td>';continue}
@@ -1937,19 +1964,19 @@ ${partes.join(' · ')}`:'calculando…')}">${pronto?tot:'…'}</td>`}
       if(c.pre){h+=`<td class="c pre${wd%6===0?' we':''}${um?' um':''}" title="Antes do início da escala (14/12/2026)">·</td>`;continue}
       const label=shiftOf(c.t)?`${shiftOf(c.t).nome} ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:OFF[c.t];
       const fe0=feriadoDe(k);const tip=`${fe0?'★ FERIADO: '+fe0.nome+'\n':''}${p.nome} · ${WD[wd]} ${br(k)}: ${label}${c.he?` +${fmtH(c.he)} extra`:''}${c.fsa?' · sobreaviso: conta como folga; se for acionado, é remunerado':c.sa?(c.auto?' · sobreaviso (automático, trabalha no domingo)':' · sobreaviso'):''}${mk?'\n⚠ '+mk.msgs.join('\n⚠ '):''}`;
-      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?'<span class="sa">SA</span>':''}</td>`;
+      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?`<span class="sa">${c.fsa&&ehGestor()?'AC':'SA'}</span>`:''}</td>`;
     }
     h+=`<td class="tt hi">${ps.dias}</td><td class="tt${ps.sa?' hi':''}">${ps.sa||''}</td><td class="tt">${ps.t2||''}</td><td class="tt">${ps.dom||''}</td><td class="tt${ps.he?' hi':''}">${ps.he?String(ps.he).replace('.',','):''}</td></tr>`;
   }
   h+='</tbody>';
   const wrap=$('#wrap'),sl=wrap.scrollLeft,stp=wrap.scrollTop;
-  $('#tbl').innerHTML=h;$('#tbl').classList.toggle('rsmOff',RSM_OFF);
+  $('#tbl').innerHTML=h;$('#tbl').classList.toggle('rsmOff',RSM_OFF||ehGestor());
   {   // plantonista da semana: rodízio de 3 pessoas, começando em W51 (14/12/2026); acompanha a semana escolhida no cabeçalho (ou a semana vigente)
     const PL=PLANTONISTAS;
     const mw=filters.semana?parse(filters.semana):monday(parse(refS())),W=Math.round((mw-new Date(2025,11,29))/(7*864e5))+1;
     const at=(((W-51)%3)+3)%3,a0=iso(mw),a6=iso(addD(mw,6)),prox=PL[(at+1)%3];
     const tel=n=>(CONT&&CONT[n])||'';
-    $('#plantao').innerHTML=`<span class="pl-t">Plantonista da semana</span><span class="pl-w">W${W} · ${br(a0)}–${br(a6)}</span><b class="pl-n" title="${esc(tel(PL[at])?'Contato: '+tel(PL[at]):'')}">${esc(PL[at])}</b><span class="pl-p">próxima: ${esc(prox.split(' ').slice(0,2).join(' '))}</span>`;
+    $('#plantao').innerHTML=`<span class="pl-t">Plantonista da semana</span><span class="pl-w">W${W} · ${br(a0)}–${br(a6)}</span><b class="pl-n" title="${esc(tel(PL[at])?'Contato: '+tel(PL[at]):'')}">${esc(PL[at])}</b><span class="pl-p">próxima: ${esc(prox.split(' ').slice(0,2).join(' '))}</span>`+(typeof PLANTAO_GA!=='undefined'?`<span class="pl-t">GA de plantão</span><b class="pl-n">${esc(gaPlantao(a0)||'não informado')}</b>`:'');
   }
   {   // destaca as colunas da semana vigente (fixa) e da semana escolhida por clique
     const semHoje=iso(monday(parse(todayS))),info=days.map(d=>{const w=iso(monday(new Date(y,m,d)));return {sel:!!filters.semana&&w===filters.semana,hoje:w===semHoje}});
@@ -1971,6 +1998,7 @@ function renderChips(){
   $('#nAl').textContent=V.issues.length;$('#alertas').classList.toggle('alert',V.issues.length>0);
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
+  if(ehGestor()){$('#chips').innerHTML=rule('Escala dos gestores de área')+rule('SA = sobreaviso')+rule('AC = acionamento')+rule('Abertura 07:00');return}
   $('#chips').innerHTML=
     rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('Turno único: T1')+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
@@ -2292,7 +2320,7 @@ $('#rFile').addEventListener('change',e=>{
 });
 $('#regen').addEventListener('click',()=>{
   if(!confirm('Recriar apaga a escala inteira (inclusive ajustes manuais) e gera de novo de 14/12/2026 até o fim de 2027. Continuar?'))return;
-  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();aplicarDomingoSA();aplicarRodizioField();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
+  if(ehGestor()){toast('A escala dos gestores é editada dia a dia; não há geração automática.');return}commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();aplicarDomingoSA();aplicarRodizioField();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
 });
 
 /* ================= alertas ================= */
@@ -2353,7 +2381,7 @@ function renderNav(){
   $('#frenteTitulo').textContent=(REGIONAIS.length>1?rg.nome+' · ':'')+fr.nome;$('#cidTitulo').textContent=B.nome;
   document.title=`Escala · ${B.nome}`;
   const total=f=>f.boards.reduce((n,id)=>n+(id===B.id?ativos().length:boardPeople(id).filter(p=>!isVaga(p)).length),0);
-  $('#frentes').innerHTML=rg.frentes.map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} técnicos</small></button>`).join('');
+  $('#frentes').innerHTML=rg.frentes.map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} ${f.id==='ge'?'gestores':'técnicos'}</small></button>`).join('');
 
 }
 function savedCount(id){
