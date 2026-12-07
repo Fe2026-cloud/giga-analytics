@@ -127,7 +127,7 @@
       if (a.length < 8) return m('Use pelo menos 8 caracteres.', 'err'); if (a !== b) return m('As senhas não conferem.', 'err');
       bt.disabled = true; m('Salvando…');
       let erro = null;
-      try { erro = (await N.sb.auth.updateUser({ password: a })).error; } catch (e) { erro = e; }
+      try { erro = (await N.sb.auth.updateUser({ password: a, data: { escala_trocar_senha: false } })).error; } catch (e) { erro = e; }
       if (erro) { bt.disabled = false; return m(/different from the old/i.test(erro.message) ? 'A nova senha precisa ser diferente da atual.' : 'Não foi possível salvar a senha: ' + erro.message, 'err'); }
       m('Senha alterada. Abrindo a escala…', 'ok'); setTimeout(() => { location.href = location.href.split('#')[0].split('?')[0]; }, 1200);
     });
@@ -151,7 +151,7 @@
       if (nova !== rep) return m('As senhas não conferem.', 'err');
       bt.disabled = true; m('Salvando…');
       let erro = null;
-      try { const r = await (await cliente()).auth.updateUser({ password: nova }); erro = r.error; } catch (e) { erro = e; }
+      try { const r = await (await cliente()).auth.updateUser({ password: nova, data: { escala_trocar_senha: false } }); erro = r.error; } catch (e) { erro = e; }
       if (!erro) { $('#tsNova', d).value = ''; $('#tsRepete', d).value = ''; return m('Senha alterada. Use a nova senha no próximo acesso.', 'ok'); }
       bt.disabled = false;
       m(/different from the old/i.test(erro.message) ? 'A nova senha precisa ser diferente da atual.'
@@ -169,6 +169,7 @@
     let { data: { session } } = await sb.auth.getSession();
     while (!session) session = await telaLogin(true);
     N.email = (session.user.email || '').toLowerCase();
+    if (session.user.user_metadata && session.user.user_metadata.escala_trocar_senha) setTimeout(telaNovaSenha, 0);   // 1º acesso: obriga a escolher a própria senha
     const r = await sb.rpc('esc_meu_acesso'); N.acesso = r.data || null;
     if (!N.acesso) {
       const { data: existe } = await sb.rpc('esc_existe_admin');
@@ -284,15 +285,15 @@
     const sb = await cliente();
     const { data, error } = await sb.from('esc_acessos').select('*').order('email'); if (error) throw error;
     const todos = N.todos.length ? N.todos : Object.keys(BOARDS).filter(id => !['gj', 'sa', 'mg', 'cg', 'sb', 'ih', 'vr', 'cs', 'ss', 'ct', 'ib', 'vp'].includes(id));
-    b.innerHTML = `<p>Quem entra com e-mail e senha para <b>editar</b> (GAs e GOs) ou <b>olhar</b> a escala. A pessoa cria a conta na tela de login e você libera o e-mail aqui. Administrador enxerga e edita tudo.</p>
+    b.innerHTML = `<p>Quem entra com e-mail e senha para <b>editar</b> (GAs e GOs) ou <b>olhar</b> a escala. Cadastre o e-mail aqui: se ainda não houver conta, ela é criada com uma <b>senha temporária</b>, mostrada uma única vez, e a pessoa troca no primeiro acesso. Administrador enxerga e edita tudo.</p>
       <table><thead><tr><th>E-mail</th><th>Nome</th><th>Perfil</th><th>Tabelas</th><th></th></tr></thead><tbody>${(data || []).map(a => `<tr><td>${esc(a.email)}</td><td>${esc(a.nome || '')}</td><td>${PAPEIS[a.papel]}</td><td>${a.papel === 'admin' ? 'todas' : (a.boards || []).map(nomeBoard).map(esc).join(', ') || '—'}</td>
         <td style="white-space:nowrap"><button class="btn" data-ed="${esc(a.email)}">Editar</button> <button class="btn" data-rm="${esc(a.email)}">Remover</button></td></tr>`).join('')}</tbody></table>
-      <h3 id="fT">Liberar um e-mail</h3>
+      <h3 id="fT">Cadastrar ou alterar um acesso</h3>
       <div class="cfg-grid"><div><label>E-mail</label><br><input type="email" id="aEmail" style="width:100%"></div><div><label>Nome</label><br><input type="text" id="aNome" style="width:100%"></div>
         <div><label>Perfil</label><br><select id="aPapel" style="width:100%"><option value="editor">Editor (GA/GO)</option><option value="leitor">Leitor (só olha)</option><option value="admin">Administrador</option></select></div></div>
       <label style="font-size:12px;font-weight:600">Tabelas liberadas</label>
       <div class="cfg-grid" id="aBoards">${todos.map(id => `<label class="cfg-chk"><input type="checkbox" value="${id}"> ${esc(nomeBoard(id))}</label>`).join('')}</div>
-      <div class="nv-row" style="max-width:320px"><button class="btn pri" id="aSalvar">Salvar acesso</button></div><div class="nv-msg" id="aMsg"></div>`;
+      <div class="nv-row" style="max-width:320px"><button class="btn pri" id="aSalvar">Cadastrar / salvar</button></div><div class="nv-msg" id="aMsg"></div><div id="aSenha"></div>`;
     const m = (t, c) => { const e = $('#aMsg', b); e.textContent = t; e.className = 'nv-msg ' + (c || ''); };
     b.querySelectorAll('[data-ed]').forEach(x => x.addEventListener('click', () => { const a = data.find(r => r.email === x.dataset.ed); $('#aEmail', b).value = a.email; $('#aNome', b).value = a.nome || ''; $('#aPapel', b).value = a.papel; b.querySelectorAll('#aBoards input').forEach(c => { c.checked = (a.boards || []).includes(c.value); }); $('#fT', b).scrollIntoView(); }));
     b.querySelectorAll('[data-rm]').forEach(x => x.addEventListener('click', async () => { if (x.dataset.rm === N.email) return alert('Você não pode remover o seu próprio acesso.'); if (!confirm('Remover o acesso de ' + x.dataset.rm + '?')) return; const { error } = await sb.from('esc_acessos').delete().eq('email', x.dataset.rm); if (error) return m(error.message, 'err'); aba('acessos'); }));
@@ -300,8 +301,21 @@
       const email = $('#aEmail', b).value.trim().toLowerCase(), papel = $('#aPapel', b).value, boards = [...b.querySelectorAll('#aBoards input:checked')].map(c => c.value);
       if (!/^\S+@\S+\.\S+$/.test(email)) return m('Informe um e-mail válido.', 'err');
       if (papel !== 'admin' && !boards.length) return m('Marque pelo menos uma tabela.', 'err');
-      const { error } = await sb.from('esc_acessos').upsert({ email, nome: $('#aNome', b).value.trim() || null, papel, boards: papel === 'admin' ? [] : boards, criado_por: N.email }, { onConflict: 'email' });
-      if (error) return m(error.message, 'err'); m('Acesso salvo.', 'ok'); setTimeout(() => aba('acessos'), 600);
+      const bt = $('#aSalvar', b); bt.disabled = true; $('#aSenha', b).innerHTML = ''; m('Salvando…');
+      let r; try { r = await sb.functions.invoke('escala-criar-usuario', { body: { email, nome: $('#aNome', b).value.trim(), papel, boards } }); } catch (e) { r = { error: e }; }
+      bt.disabled = false;
+      if (r.error) { let t = r.error.message; try { t = (await r.error.context.json()).error || t; } catch (e) { } return m(t, 'err'); }
+      if (!r.data.criada) { m('Acesso salvo. Esse e-mail já tinha conta: a senha não mudou.', 'ok'); return setTimeout(() => aba('acessos'), 1500); }
+      m('Conta criada e acesso liberado.', 'ok');
+      const texto = `Escala operacional: ${location.href.split('?')[0].split('#')[0]}
+E-mail: ${email}
+Senha temporária: ${r.data.senha}
+No primeiro acesso você vai escolher uma nova senha.`;
+      const c = $('#aSenha', b);
+      c.innerHTML = `<p><b>Copie agora: a senha não será mostrada de novo.</b> Envie em conversa privada.</p><div class="cfg-log">${esc(texto)}</div><div class="nv-row" style="max-width:420px"><button class="btn pri" id="aCopiar">Copiar mensagem</button><button class="btn" id="aOk">Já copiei</button></div>`;
+      $('#aCopiar', c).addEventListener('click', async ev => { await copiar(texto); ev.target.textContent = 'Copiada'; });
+      $('#aOk', c).addEventListener('click', () => aba('acessos'));
+      c.scrollIntoView({ block: 'nearest' });
     });
   }
 
