@@ -287,7 +287,7 @@
     const todos = N.todos.length ? N.todos : Object.keys(BOARDS).filter(id => !['gj', 'sa', 'mg', 'cg', 'sb', 'ih', 'vr', 'cs', 'ss', 'ct', 'ib', 'vp'].includes(id));
     b.innerHTML = `<p>Quem entra com e-mail e senha para <b>editar</b> (GAs e GOs) ou <b>olhar</b> a escala. Cadastre o e-mail aqui: se ainda não houver conta, ela é criada com uma <b>senha temporária</b>, mostrada uma única vez, e a pessoa troca no primeiro acesso. Administrador enxerga e edita tudo.</p>
       <table><thead><tr><th>E-mail</th><th>Nome</th><th>Perfil</th><th>Tabelas</th><th></th></tr></thead><tbody>${(data || []).map(a => `<tr><td>${esc(a.email)}</td><td>${esc(a.nome || '')}</td><td>${PAPEIS[a.papel]}</td><td>${a.papel === 'admin' ? 'todas' : (a.boards || []).map(nomeBoard).map(esc).join(', ') || '—'}</td>
-        <td style="white-space:nowrap"><button class="btn" data-ed="${esc(a.email)}">Editar</button> <button class="btn" data-rm="${esc(a.email)}">Remover</button></td></tr>`).join('')}</tbody></table>
+        <td style="white-space:nowrap"><button class="btn" data-ed="${esc(a.email)}">Editar</button> ${a.papel === 'admin' ? '' : `<button class="btn" data-sn="${esc(a.email)}">Nova senha</button> `}<button class="btn" data-rm="${esc(a.email)}">Remover</button></td></tr>`).join('')}</tbody></table>
       <h3 id="fT">Cadastrar ou alterar um acesso</h3>
       <div class="cfg-grid"><div><label>E-mail</label><br><input type="email" id="aEmail" style="width:100%"></div><div><label>Nome</label><br><input type="text" id="aNome" style="width:100%"></div>
         <div><label>Perfil</label><br><select id="aPapel" style="width:100%"><option value="editor">Editor (GA/GO)</option><option value="leitor">Leitor (só olha)</option><option value="admin">Administrador</option></select></div></div>
@@ -296,6 +296,31 @@
       <div class="nv-row" style="max-width:320px"><button class="btn pri" id="aSalvar">Cadastrar / salvar</button></div><div class="nv-msg" id="aMsg"></div><div id="aSenha"></div>`;
     const m = (t, c) => { const e = $('#aMsg', b); e.textContent = t; e.className = 'nv-msg ' + (c || ''); };
     b.querySelectorAll('[data-ed]').forEach(x => x.addEventListener('click', () => { const a = data.find(r => r.email === x.dataset.ed); $('#aEmail', b).value = a.email; $('#aNome', b).value = a.nome || ''; $('#aPapel', b).value = a.papel; b.querySelectorAll('#aBoards input').forEach(c => { c.checked = (a.boards || []).includes(c.value); }); $('#fT', b).scrollIntoView(); }));
+    const mostraSenha = (email, senha) => {
+      const texto = `Escala operacional: ${location.href.split('?')[0].split('#')[0]}
+E-mail: ${email}
+Senha temporária: ${senha}
+No primeiro acesso você vai escolher uma nova senha.`;
+      const c = $('#aSenha', b);
+      c.innerHTML = `<p><b>Copie agora: a senha não será mostrada de novo.</b> Envie em conversa privada.</p><div class="cfg-log">${esc(texto)}</div><div class="nv-row" style="max-width:420px"><button class="btn pri" id="aCopiar">Copiar mensagem</button><button class="btn" id="aOk">Já copiei</button></div>`;
+      $('#aCopiar', c).addEventListener('click', async ev => { await copiar(texto); ev.target.textContent = 'Copiada'; });
+      $('#aOk', c).addEventListener('click', () => aba('acessos'));
+      c.scrollIntoView({ block: 'nearest' });
+    };
+    const chamar = async body => {
+      let r; try { r = await sb.functions.invoke('escala-criar-usuario', { body }); } catch (e) { r = { error: e }; }
+      if (r.error) { let t = r.error.message; try { t = (await r.error.context.json()).error || t; } catch (e) { } return { erro: t }; }
+      return r.data;
+    };
+    b.querySelectorAll('[data-sn]').forEach(x => x.addEventListener('click', async () => {
+      const email = x.dataset.sn;
+      if (!confirm('Gerar nova senha para ' + email + '? A senha atual deixa de valer (também no GIGA+ Analytics).')) return;
+      x.disabled = true; m('Gerando…');
+      const r = await chamar({ acao: 'nova_senha', email });
+      x.disabled = false;
+      if (r.erro) return m(r.erro, 'err');
+      m('Nova senha gerada para ' + email + '.', 'ok'); mostraSenha(email, r.senha);
+    }));
     b.querySelectorAll('[data-rm]').forEach(x => x.addEventListener('click', async () => { if (x.dataset.rm === N.email) return alert('Você não pode remover o seu próprio acesso.'); if (!confirm('Remover o acesso de ' + x.dataset.rm + '?')) return; const { error } = await sb.from('esc_acessos').delete().eq('email', x.dataset.rm); if (error) return m(error.message, 'err'); aba('acessos'); }));
     $('#aSalvar', b).addEventListener('click', async () => {
       const email = $('#aEmail', b).value.trim().toLowerCase(), papel = $('#aPapel', b).value, boards = [...b.querySelectorAll('#aBoards input:checked')].map(c => c.value);
@@ -306,16 +331,7 @@
       bt.disabled = false;
       if (r.error) { let t = r.error.message; try { t = (await r.error.context.json()).error || t; } catch (e) { } return m(t, 'err'); }
       if (!r.data.criada) { m('Acesso salvo. Esse e-mail já tinha conta: a senha não mudou.', 'ok'); return setTimeout(() => aba('acessos'), 1500); }
-      m('Conta criada e acesso liberado.', 'ok');
-      const texto = `Escala operacional: ${location.href.split('?')[0].split('#')[0]}
-E-mail: ${email}
-Senha temporária: ${r.data.senha}
-No primeiro acesso você vai escolher uma nova senha.`;
-      const c = $('#aSenha', b);
-      c.innerHTML = `<p><b>Copie agora: a senha não será mostrada de novo.</b> Envie em conversa privada.</p><div class="cfg-log">${esc(texto)}</div><div class="nv-row" style="max-width:420px"><button class="btn pri" id="aCopiar">Copiar mensagem</button><button class="btn" id="aOk">Já copiei</button></div>`;
-      $('#aCopiar', c).addEventListener('click', async ev => { await copiar(texto); ev.target.textContent = 'Copiada'; });
-      $('#aOk', c).addEventListener('click', () => aba('acessos'));
-      c.scrollIntoView({ block: 'nearest' });
+      m('Conta criada e acesso liberado.', 'ok'); mostraSenha(email, r.data.senha);
     });
   }
 

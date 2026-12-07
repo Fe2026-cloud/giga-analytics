@@ -3,6 +3,7 @@
 //   · e-mail sem conta: cria a conta com senha temporária ALEATÓRIA (devolvida uma única vez),
 //     obriga a troca no 1º acesso e NÃO dá acesso ao GIGA+ Analytics (perfil desativado).
 //   · e-mail que já tem conta: só libera o acesso; a senha e o perfil do GIGA+ não mudam.
+//   · acao 'nova_senha': gera outra senha temporária para quem já está liberado (nunca para administradores).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const PAPEIS = ['admin', 'editor', 'leitor'];
@@ -41,6 +42,27 @@ Deno.serve(async (req) => {
 
     const corpo = await req.json();
     const email = String(corpo.email || '').trim().toLowerCase();
+    if (corpo.acao === 'nova_senha') {
+      const { data: alvo } = await admin.from('esc_acessos').select('papel').eq('email', email).maybeSingle();
+      if (!alvo) return resp({ error: 'Esse e-mail não está liberado na escala.' }, 400);
+      if (alvo.papel === 'admin' || email === chamador) return resp({ error: 'Senha de administrador não é redefinida por aqui.' }, 403);
+      let id = '';
+      for (let pagina = 1; pagina <= 20 && !id; pagina++) {
+        const { data: l, error: el } = await admin.auth.admin.listUsers({ page: pagina, perPage: 200 });
+        if (el) return resp({ error: el.message }, 500);
+        id = l.users.find((u: { email?: string }) => u.email?.toLowerCase() === email)?.id || '';
+        if (l.users.length < 200) break;
+      }
+      if (!id) return resp({ error: 'Esse e-mail ainda não tem conta. Use Editar e depois Cadastrar / salvar.' }, 400);
+      const { data: perfil } = await admin.from('perfis').select('papel').eq('id', id).maybeSingle();
+      if (perfil?.papel === 'administrador') return resp({ error: 'Essa conta administra o GIGA+; a senha não é redefinida por aqui.' }, 403);
+      const nova = senhaTemporaria();
+      const { data: u } = await admin.auth.admin.getUserById(id);
+      const { error: es } = await admin.auth.admin.updateUserById(id, { password: nova, user_metadata: { ...(u?.user?.user_metadata || {}), escala_trocar_senha: true } });
+      if (es) return resp({ error: es.message }, 400);
+      await admin.from('esc_auditoria').insert({ email: chamador, acao: 'nova_senha', detalhe: { para: email } });
+      return resp({ ok: true, senha: nova });
+    }
     const nome = String(corpo.nome || '').trim().slice(0, 120);
     const papel = String(corpo.papel || '');
     const boards = papel === 'admin' ? [] : (Array.isArray(corpo.boards) ? corpo.boards.filter((b: string) => TABELAS.includes(b)) : []);
