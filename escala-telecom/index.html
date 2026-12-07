@@ -783,6 +783,35 @@ function aplicarDomingoSA(){
   const valido=ds=>ds>=INICIO_S&&ds<=FIM_S;
   const grava=(p,ds,v)=>{const k=p.id+'|'+ds,ant=S.grid[k];if(ant&&ant.m)v.m=1;S.grid[k]=v};
   const corrida=(p,ds)=>{let n=1;for(const dir of [-1,1])for(let i=1;i<=12;i++){const x=iso(addD(parse(ds),dir*i));if(valido(x)&&trab(cel(p,x)))n++;else break}return n};
+  const vespera=(p,x)=>{const prox=cel(p,iso(addD(parse(x),1)));return prox.sa&&!cel(p,x).sa};
+  const fixa=(p,x)=>!!(p.fixOff&&p.fixOff.includes((parse(x).getDay()+6)%7));
+  const semana=ds=>{const m=monday(parse(ds));return [0,1,2,3,4,5,6].map(i=>iso(addD(m,i))).filter(valido)};
+  const folgasSem=(p,ds)=>semana(ds).filter(x=>cel(p,x).t==='F').length;
+  /* converter a folga que sobra passaria de 5 dias seguidos: leva uma folga para antes (semana anterior) e mantém 2 por semana */
+  function trocaComAnterior(p,dias,turnoEm,time,cfg){
+    const seg=dias[0];
+    for(const x of dias){
+      if(cel(p,x).t!=='F'||vespera(p,x)||fixa(p,x))continue;
+      for(let i=1;i<=7;i++){
+        const y=iso(addD(parse(x),-i));if(y>=seg||!valido(y))continue;
+        const cy=cel(p,y);if(!trab(cy)||cy.sa)continue;
+        const antes={},guarda=ds=>{const k=p.id+'|'+ds;if(!(k in antes))antes[k]=S.grid[k]};
+        const desfaz=()=>Object.entries(antes).forEach(([k,v])=>{S.grid[k]=v});
+        guarda(y);grava(p,y,{t:'F'});
+        let ok=corrida(p,x)<=max;
+        if(ok){guarda(x);grava(p,x,{t:turnoEm(x)})}
+        if(ok&&folgasSem(p,y)>2){
+          const z=semana(y).find(z=>z!==y&&parse(z).getDay()!==0&&cel(p,z).t==='F'&&!vespera(p,z)&&!fixa(p,z)&&corrida(p,z)<=max);
+          if(z){guarda(z);grava(p,z,{t:cy.t})}else ok=false;
+        }
+        if(ok&&folgasSem(p,y)<2)ok=false;
+        if(!ok){desfaz();continue}
+        if(cy.t===id2){const n=t=>time.filter(q=>cel(q,y).t===t).length,c=time.find(q=>q.id!==p.id&&!q.soT1&&cel(q,y).t===id1&&!cel(q,y).sa);if(c&&n(id2)<(cfg.minT2||0)&&n(id1)>(cfg.minT1||0))grava(c,y,{t:id2})}
+        return true;
+      }
+    }
+    return false;
+  }
   let d0=INICIO_D;while(d0.getDay()!==0)d0=addD(d0,1);
   for(let d=d0;d<=FIM_D;d=addD(d,7)){
     const dom=iso(d),dias=[6,5,4,3,2,1].map(i=>iso(addD(d,-i))).filter(valido);
@@ -801,9 +830,10 @@ function aplicarDomingoSA(){
           if(p.fixOff&&p.fixOff.includes((parse(x).getDay()+6)%7))return false;
           return corrida(p,x)<=max;
         }).sort((a,b)=>folgas(b)-folgas(a));
-        if(!op.length)break;
-        const x=op[0],n=t=>time.filter(q=>cel(q,x).t===t).length;
-        grava(p,x,{t:!p.soT1&&n(id2)<(cfg.minT2||0)&&n(id1)>=(cfg.minT1||0)?id2:id1});extra--;
+        const turnoEm=x=>{const n=t=>time.filter(q=>cel(q,x).t===t).length;return !p.soT1&&n(id2)<(cfg.minT2||0)&&n(id1)>=(cfg.minT1||0)?id2:id1};
+        if(op.length){grava(p,op[0],{t:turnoEm(op[0])});extra--;continue}
+        if(!trocaComAnterior(p,dias,turnoEm,time,cfg))break;
+        extra--;
       }
     });
   }
@@ -1543,7 +1573,7 @@ function projetar(){
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
-  if(B.frente==='re'&&S.settings.domSA!==1){CC.clear();aplicarDomingoSA();S.settings.domSA=1}
+  if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
