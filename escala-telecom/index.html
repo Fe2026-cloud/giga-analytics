@@ -733,55 +733,6 @@ const shiftLen=()=>tmin(S.settings.jornada)+tmin(S.settings.intervalo);
 const endMin=c=>startMin(c)+shiftLen()+c.he*60;
 const sid=i=>S.settings.shifts[i].id;
 
-/* ---------- Rede Externa: domingo é folga para todos + 1 folga entre segunda e sábado.
-   Quem estaria de sobreaviso no domingo fica de ACIONAMENTO: F com o selo AC (gravado como t:'F' + sa) ---------- */
-const domRegra=()=>B.frente==='re';
-const acDia=(t,ds)=>domRegra()&&t==='F'&&parse(ds).getDay()===0;
-const contaSA=(c,st)=>c.sa&&((isWork(c)&&c.t===st.saShift)||c.auto||c.ac);
-function aplicarRegraDomingo(semanas,soGrupo){
-  if(!domRegra())return;
-  const st=S.settings,id1=sid(0),id2=sid(1);
-  const grupos=[...new Set(ativos().map(p=>p.grupo||''))].filter(g=>soGrupo==null||g===soGrupo);
-  semanas.forEach(iw=>{
-    const w=parse(iw),dias=[0,1,2,3,4,5].map(i=>iso(addD(w,i))),dom=iso(addD(w,6));
-    grupos.forEach(g=>{
-      const time=ativos().filter(p=>(p.grupo||'')===g),cfg=(st.grupos||{})[g]||st;
-      const grava=(p,ds,v)=>{const k=p.id+'|'+ds,ant=S.grid[k];if(ant&&ant.m)v.m=1;if(ant&&ant.he&&v.t!=='F')v.he=ant.he;S.grid[k]=v};
-      const cel=(p,ds)=>S.grid[p.id+'|'+ds]||{t:'F'};
-      // 1) domingo
-      if(dom>=INICIO_S&&dom<=FIM_S)time.forEach(p=>{const c=cel(p,dom);if(c.t==='FE'||c.t==='AF')return;grava(p,dom,c.sa&&!p.noSA?{t:'F',sa:true}:{t:'F'})});
-      // 2) uma folga entre segunda e sábado, espalhando as folgas pelos dias
-      const val=dias.filter(d=>d>=INICIO_S&&d<=FIM_S);if(!val.length)return;
-      const carga={};val.forEach(d=>carga[d]=0);
-      const plano=time.map(p=>{
-        const ausente=val.some(d=>{const t=cel(p,d).t;return t==='FE'||t==='AF'});
-        let pode=val.filter(d=>{const c=cel(p,d);return c.t!=='FE'&&c.t!=='AF'&&!c.sa});
-        if(p.fixOff&&p.fixOff.length){const fx=pode.filter(d=>p.fixOff.includes((parse(d).getDay()+6)%7));if(fx.length)pode=fx}
-        return {p,ausente,pode,tem:pode.filter(d=>cel(p,d).t==='F')};
-      });
-      plano.filter(x=>x.tem.length===1).forEach(x=>{x.folga=x.tem[0];carga[x.folga]++});
-      plano.filter(x=>x.tem.length!==1).sort((a,b)=>a.pode.length-b.pode.length).forEach(x=>{
-        if(!x.tem.length&&x.ausente)return;                      // semana com férias/afastamento: não cria folga
-        const op=x.tem.length?x.tem:x.pode;if(!op.length)return;
-        x.folga=op.slice().sort((a,b)=>carga[a]-carga[b]||(a<b?-1:1))[0];carga[x.folga]++;
-      });
-      const novos=new Set();
-      plano.forEach(x=>{
-        if(!x.folga)return;
-        val.forEach(d=>{const c=cel(x.p,d);if(c.t==='FE'||c.t==='AF')return;
-          if(d===x.folga){if(c.t!=='F')grava(x.p,d,{t:'F'})}
-          else if(c.t==='F'){grava(x.p,d,{t:id1});novos.add(x.p.id+'|'+d)}});
-      });
-      // 3) repõe o 2º turno mínimo da equipe sem deixar o 1º abaixo do mínimo
-      val.forEach(d=>{
-        const n=t=>time.filter(p=>cel(p,d).t===t).length;
-        const cand=time.filter(p=>{const c=cel(p,d);return c.t===id1&&!c.sa&&!p.soT1}).sort((a,b)=>(novos.has(b.id+'|'+d)?1:0)-(novos.has(a.id+'|'+d)?1:0));
-        while(n(id2)<(cfg.minT2||0)&&n(id1)>(cfg.minT1||0)&&cand.length){const p=cand.shift();grava(p,d,{t:id2})}
-      });
-    });
-  });
-  CC.clear();
-}
 /* célula resolvida: o que está gravado na grade + sobreaviso automático de domingo */
 function cellI(p,ds){
   const k=p.id+'|'+ds;let c=CC.get(k);
@@ -790,7 +741,6 @@ function cellI(p,ds){
   if(!c){
     const g=S.grid[k];
     c={t:g?g.t:'F',he:g&&g.he||0,sa:!!(g&&g.sa),m:!!(g&&g.m),auto:false};
-    c.ac=c.sa&&acDia(c.t,ds);   // domingo de folga com acionamento
     if(S.settings.domAutoSA&&c.t===S.settings.saShift&&parse(ds).getDay()===0){c.sa=true;c.auto=true}
     CC.set(k,c);
   }
@@ -799,7 +749,6 @@ function cellI(p,ds){
 function putCell(p,ds,next,manual){
   const g={t:next.t};
   if(isWork(next)){if(next.he)g.he=next.he;if(next.sa&&!next.auto)g.sa=true}
-  else if(next.sa&&acDia(next.t,ds))g.sa=true;
   if(manual)g.m=1;
   S.grid[p.id+'|'+ds]=g;
 }
@@ -1489,7 +1438,7 @@ function ensureWeeks(from,to){
     if(w0>last)w0=addD(last,7);
   }
   for(let w=w0;w<=w1;w=addD(w,7)){
-    if(!S.gen.includes(iso(w))){(S.settings.grupos?genWeekGrupos:S.settings.costa?genWeekCostaBoard:({field:genWeekField,rede:genWeekRede}[S.settings.motor]||genWeek))(w);made=true;if(S.settings.domRegra===1)aplicarRegraDomingo([iso(w)])}
+    if(!S.gen.includes(iso(w))){(S.settings.grupos?genWeekGrupos:S.settings.costa?genWeekCostaBoard:({field:genWeekField,rede:genWeekRede}[S.settings.motor]||genWeek))(w);made=true}
   }
   if(made)save();
 }
@@ -1510,12 +1459,11 @@ function projetar(){
   if(S.inicio!==INICIO_S||((S.settings.motor==='field'||B.gv)&&S.gv!==GV)){
     S.gv=GV;
     const keep=Object.entries(S.grid).filter(([k,v])=>v.m&&k.split('|')[1]>=INICIO_S);
-    S.grid={};S.gen=[];S.inicio=INICIO_S;delete S.settings.domRegra;
+    S.grid={};S.gen=[];S.inicio=INICIO_S;
     ensureWeeks(INICIO_D,FIM_D);
     keep.forEach(([k,v])=>{S.grid[k]=v});
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
   aplicarLanc();aplicarFerias();
-  if(domRegra()&&S.settings.domRegra!==1){CC.clear();aplicarRegraDomingo(S.gen);S.settings.domRegra=1}   // uma única vez por tabela
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
@@ -1585,7 +1533,7 @@ function validate(from,to,only){
       if(c.sa&&p.noSA)add(p,ds,'saNo','err',`${p.nome.split(' ')[0]} não faz sobreaviso`);
       if(c.sa){
         if(isWork(c)){if(c.t!==st.saShift)add(p,ds,'saT','err',`Sobreaviso precisa ser no ${shName(st.saShift)} (está no ${shName(c.t)})`)}
-        else if(!c.auto&&!c.ac)add(p,ds,'saF','err',`Sobreaviso em dia de ${(OFF[c.t]||'folga').toLowerCase()}`);
+        else if(!c.auto)add(p,ds,'saF','err',`Sobreaviso em dia de ${(OFF[c.t]||'folga').toLowerCase()}`);
       }
       const prev=iso(addD(d,-1)),a=cellI(p,prev);
       if(isWork(a)&&isWork(c)){
@@ -1606,7 +1554,7 @@ function validate(from,to,only){
     if(sa5G&&!p.noSA){   // sobreaviso: cada bloco precisa ter exatamente 5 dias seguidos
       const ini0=addD(from,-6)<INICIO_D?INICIO_D:addD(from,-6),lim=addD(to,7);let n=0,sd=null;
       for(let d=ini0;d<=addD(lim,1);d=addD(d,1)){
-        const c=d<=lim?cellI(p,iso(d)):null,on=c&&c.sa&&(isWork(c)||c.ac);
+        const c=d<=lim?cellI(p,iso(d)):null,on=c&&c.sa&&isWork(c);
         if(on){if(!n)sd=d;n++}
         else if(n){
           const fim=addD(d,-1),okIni=sd>ini0||iso(sd)===iso(INICIO_D);
@@ -1641,10 +1589,10 @@ function validate(from,to,only){
         const c=cellI(p,ds);
         if(isWork(c)){info.work++;if(c.t===id1){info.t1++;info.t1N.push(p.nome)}if(c.t===id2){info.t2++;info.t2N.push(p.nome)}}
         else{info.offF++;info.offN.push(p.nome+(c.t==='F'?'':' ('+c.t+')'))}
-        if(contaSA(c,st)){info.sa++;info.saN.push(p.nome);info.ex.push(p.exp||'')}
+        if(c.sa&&((isWork(c)&&c.t===st.saShift)||c.auto)){info.sa++;info.saN.push(p.nome);info.ex.push(p.exp||'')}
       }
-      const dom=wd===0||(st.fimDom&&wd===6),domF=domRegra()&&wd===0;   // domF: domingo de folga geral, sem mínimo de turno
-      const m1=domF?0:dom?st.minT1Dom:st.minT1,m2=domF?0:dom?st.minT2Dom:st.minT2;
+      const dom=wd===0||(st.fimDom&&wd===6);
+      const m1=dom?st.minT1Dom:st.minT1,m2=dom?st.minT2Dom:st.minT2;
       const GR=st.grupos||null;
       let needSA=(wd===0||wd===6)&&st.minSAFim!=null?st.minSAFim:st.minSA;
       if(GR)needSA=Object.values(GR).reduce((a,c)=>a+(c.minSA||0),0);
@@ -1655,24 +1603,24 @@ function validate(from,to,only){
         const G={};
         for(const p of ativos()){const c=cellI(p,ds),g=p.grupo||'';const o=G[g]||(G[g]={sa:0,t1:0,t2:0,off:0,fol:0});
           if(isWork(c)){if(c.t===id1)o.t1++;if(c.t===id2)o.t2++}else{o.off++;if(c.t==='F')o.fol++}
-          if(contaSA(c,st))o.sa++}
+          if(c.sa&&((isWork(c)&&c.t===st.saShift)||c.auto))o.sa++}
         for(const g of Object.keys(GR)){
           const cfg=GR[g],o=G[g]||{sa:0,t1:0,t2:0,off:0},dm=wd===0;
-          if(o.sa<cfg.minSA)out.issues.push({pid:null,ds,type:'cob',sev:'err',msg:`${g}: ${domF?'acionamento':'sobreaviso'} com ${o.sa} de ${cfg.minSA} em ${br(ds)}`});
-          const a1=domF?0:dm?cfg.minT1Dom:cfg.minT1,a2=domF?0:dm?cfg.minT2Dom:cfg.minT2;
+          if(o.sa<cfg.minSA)out.issues.push({pid:null,ds,type:'cob',sev:'err',msg:`${g}: sobreaviso com ${o.sa} de ${cfg.minSA} em ${br(ds)}`});
+          const a1=dm?cfg.minT1Dom:cfg.minT1,a2=dm?cfg.minT2Dom:cfg.minT2;
           if(o.t1<a1){info.bad1=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id1)} com ${o.t1} (mín. ${a1}) em ${br(ds)}`})}
           if(o.t2<a2){info.bad2=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id2)} com ${o.t2} (mín. ${a2}) em ${br(ds)}`})}
           if(cfg.costa&&cfg.costa.maxFolga&&wd!==0&&o.fol>cfg.costa.maxFolga)out.issues.push({pid:null,ds,type:'folgasDia',sev:'err',msg:`${g}: ${o.fol} folgas em ${br(ds)} (máx. ${cfg.costa.maxFolga} no mesmo dia)`});
-          const need=grpDomOff(g,cfg);if(dm&&!domF&&o.off<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g}: domingo ${br(ds)} com ${o.off} folgas (mín. ${need})`});
+          const need=grpDomOff(g,cfg);if(dm&&o.off<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g}: domingo ${br(ds)} com ${o.off} folgas (mín. ${need})`});
         }
       }
       out.day[ds]=info;
       if(!GR&&info.sa<needSA)out.issues.push({pid:null,ds,type:'cob',sev:'err',msg:`Sobreaviso com ${info.sa} de ${needSA} colaboradores em ${br(ds)}`});
-      (domF?[]:GR?Object.values(GR).flatMap(c=>c.saFixo||[]):(st.saFixo||[])).forEach(r=>{const off=r.quandoFolga.every(n=>info.offN.some(x=>x.startsWith(n)));if(off&&!r.sa.every(n=>info.saN.includes(n)))out.issues.push({pid:null,ds,type:'saFixo',sev:'err',msg:`Com ${r.quandoFolga.map(n=>n.split(' ')[0]).join(' e ')} de folga em ${br(ds)}, o sobreaviso fixo é ${r.sa.map(n=>n.split(' ')[0]).join(' e ')}`})});
+      (GR?Object.values(GR).flatMap(c=>c.saFixo||[]):(st.saFixo||[])).forEach(r=>{const off=r.quandoFolga.every(n=>info.offN.some(x=>x.startsWith(n)));if(off&&!r.sa.every(n=>info.saN.includes(n)))out.issues.push({pid:null,ds,type:'saFixo',sev:'err',msg:`Com ${r.quandoFolga.map(n=>n.split(' ')[0]).join(' e ')} de folga em ${br(ds)}, o sobreaviso fixo é ${r.sa.map(n=>n.split(' ')[0]).join(' e ')}`})});
       if(st.parSA==='expNov'&&info.sa===2&&!(info.ex.includes('E')&&info.ex.includes('N')))out.issues.push({pid:null,ds,type:'saExp',sev:'err',msg:`Sobreaviso em ${br(ds)} sem 1 experiente + 1 novato (${info.saN.map(n=>n.split(' ')[0]).join(' e ')})`});
       if(!GR&&info.bad1)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id1)} com ${info.t1} (mín. ${m1}) em ${br(ds)}`});
       if(!GR&&info.bad2)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id2)} com ${info.t2} (mín. ${m2}) em ${br(ds)}`});
-      if(!GR&&wd===0&&!domF){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
+      if(!GR&&wd===0){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
     }
   }
   return out;
@@ -1691,7 +1639,7 @@ function resumoDia(ds,lista){
     const c=cellI(p,ds);
     if(isWork(c)){r.work++;if(c.t===id1){r.t1++;r.t1N.push(p.nome)}if(c.t===id2){r.t2++;r.t2N.push(p.nome)}}
     else{r.offF++;r.offN.push(p.nome+(c.t==='F'?'':' ('+c.t+')'))}
-    if(contaSA(c,st)){r.sa++;r.saN.push(p.nome)}
+    if(c.sa&&((isWork(c)&&c.t===st.saShift)||c.auto)){r.sa++;r.saN.push(p.nome)}
   }
   return r;
 }
@@ -1807,8 +1755,8 @@ ${partes.join(' · ')}`:'calculando…')}">${pronto?tot:'…'}</td>`}
       const k=ds(d),c=cellI(p,k),wd=new Date(y,m,d).getDay(),mk=V.mark.get(p.id+'|'+k);
       if(c.pre){h+=`<td class="c pre${wd%6===0?' we':''}${um?' um':''}" title="Antes do início da escala (14/12/2026)">·</td>`;continue}
       const label=shiftOf(c.t)?`${shiftOf(c.t).nome} ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:OFF[c.t];
-      const fe0=feriadoDe(k);const tip=`${fe0?'★ FERIADO: '+fe0.nome+'\n':''}${p.nome} · ${WD[wd]} ${br(k)}: ${label}${c.he?` +${fmtH(c.he)} extra`:''}${c.ac?' · acionamento (AC): folga, pode ser chamado':c.sa?(c.auto?' · sobreaviso (automático, trabalha no domingo)':' · sobreaviso'):''}${mk?'\n⚠ '+mk.msgs.join('\n⚠ '):''}`;
-      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa&&!c.ac?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?`<span class="sa">${c.ac?'AC':'SA'}</span>`:''}</td>`;
+      const fe0=feriadoDe(k);const tip=`${fe0?'★ FERIADO: '+fe0.nome+'\n':''}${p.nome} · ${WD[wd]} ${br(k)}: ${label}${c.he?` +${fmtH(c.he)} extra`:''}${c.sa?(c.auto?' · sobreaviso (automático, trabalha no domingo)':' · sobreaviso'):''}${mk?'\n⚠ '+mk.msgs.join('\n⚠ '):''}`;
+      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?'<span class="sa">SA</span>':''}</td>`;
     }
     h+=`<td class="tt hi">${ps.dias}</td><td class="tt${ps.sa?' hi':''}">${ps.sa||''}</td><td class="tt">${ps.t2||''}</td><td class="tt">${ps.dom||''}</td><td class="tt${ps.he?' hi':''}">${ps.he?String(ps.he).replace('.',','):''}</td></tr>`;
   }
@@ -1843,7 +1791,7 @@ function renderChips(){
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
   $('#chips').innerHTML=
-    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(domRegra()?rule('Domingo: folga geral + AC')+rule('1 folga de seg. a sáb.'):'')+(B.motor==='field'?rule('Domingo: '+st.domPct+'% da equipe')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
+    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.motor==='field'?rule('Domingo: '+st.domPct+'% da equipe')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
@@ -1854,7 +1802,6 @@ function renderLegend(){
    `<span><i class="sw" style="background:var(--FE-bg);color:var(--FE-fg)">FE</i>Férias</span>`+
    `<span><i class="sw" style="background:var(--AF-bg);color:var(--AF-fg)">AF</i>Afastado</span>`+
    `<span><i class="sw" style="background:var(--SA-bg);color:var(--SA-fg);font-size:9px">SA</i>Sobreaviso ${esc(st.saJanela)} (faz o ${esc((shiftOf(st.saShift)||{nome:st.saShift}).nome)})</span>`+
-   (domRegra()?`<span><i class="sw" style="background:var(--F-bg);color:var(--F-fg);font-size:9px">AC</i>Acionamento: folga no domingo, pode ser chamado</span>`:'')+
    (st.domAutoSA?`<span><i class="sw" style="background:var(--muted);color:var(--bg);font-size:9px">SA</i>Automático: trabalha no domingo</span>`:'')+
    `<span><i class="sw" style="background:none;font-size:9px">+1</i>Hora extra</span>`+
    `<span style="color:var(--muted)">Clique para editar · arraste uma célula sobre outra para trocar</span>`;
@@ -1890,8 +1837,8 @@ function openCellPop(td){
   let opts='';for(let x=0;x<=st.maxHE+0.001;x+=.5)opts+=`<option value="${x}"${c.he===x?' selected':''}>${x?fmtH(x):'Sem hora extra'}</option>`;
   if(c.he>st.maxHE)opts+=`<option value="${c.he}" selected>${fmtH(c.he)} (acima do limite)</option>`;
   h+=`<label class="f">Hora extra<select data-a="he" ${work?'':'disabled'}>${opts}</select></label>`;
-  const acOk=acDia(c.t,ds),saOk=(work&&c.t===st.saShift)||acOk;
-  h+=`<label class="f">${acOk?'Acionamento (AC)':'Sobreaviso'}<input type="checkbox" data-a="sa" ${c.sa?'checked':''} ${saOk&&!c.auto?'':'disabled'}></label>`;
+  const saOk=work&&c.t===st.saShift;
+  h+=`<label class="f">Sobreaviso<input type="checkbox" data-a="sa" ${c.sa?'checked':''} ${saOk&&!c.auto?'':'disabled'}></label>`;
   if(c.auto)h+=`<div class="note">Automático: trabalha no domingo.</div>`;
   else if(!saOk)h+=`<div class="note">Só quem trabalha no ${esc((shiftOf(st.saShift)||{nome:st.saShift}).nome)} pode ficar de sobreaviso.</div>`;
   if(mk)h+=`<div class="msgs ${mk.sev==='warn'?'warn':''}">${mk.msgs.map(esc).join('<br>')}</div>`;
@@ -1952,7 +1899,7 @@ function setCell(p,ds,patch){
   commit();
   const next={...cellI(p,ds),...patch};
   if(!isWork(next))next.he=0;
-  if((!isWork(next)||next.t!==S.settings.saShift)&&!acDia(next.t,ds))next.sa=false;
+  if(!isWork(next)||next.t!==S.settings.saShift)next.sa=false;
   putCell(p,ds,next,true);
   changed(true);
 }
@@ -2164,7 +2111,7 @@ $('#rFile').addEventListener('change',e=>{
 });
 $('#regen').addEventListener('click',()=>{
   if(!confirm('Recriar apaga a escala inteira (inclusive ajustes manuais) e gera de novo de 14/12/2026 até o fim de 2027. Continuar?'))return;
-  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;delete S.settings.domRegra;ensureWeeks(INICIO_D,FIM_D);if(domRegra()){aplicarRegraDomingo(S.gen);S.settings.domRegra=1}changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
+  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
 });
 
 /* ================= alertas ================= */
@@ -2349,7 +2296,6 @@ function regenerarGrupo(g,desde,ate){   // refaz a escala (do grupo/cidade, ou d
   }
   keep.forEach(([k,v])=>{S.grid[k]=v});
   CC.clear();
-  if(S.settings.domRegra===1)aplicarRegraDomingo(S.gen.filter(x=>x>=iw0&&x<=iso(fim)),S.settings.grupos?g:null);
 }
 /* excluir=true: a linha some de vez. Senão a linha vira 'TBD - VAGA ABERTA' (mesma cidade/GA/GO, sem dados pessoais) */
 function removerColab(p,desde,refazer,ate,excluir){
@@ -2464,7 +2410,7 @@ $('#csv').addEventListener('click',()=>{
   const rows=[head.map(q).join(';')];
   visiblePeople().forEach(p=>{
     const cells=[];
-    for(let d=1;d<=nd;d++){const c=cellI(p,`${y}-${pad(m+1)}-${pad(d)}`);cells.push(c.t+(c.he?` +${c.he}h`:'')+(c.ac?' AC':c.sa?' SA':''))}
+    for(let d=1;d<=nd;d++){const c=cellI(p,`${y}-${pad(m+1)}-${pad(d)}`);cells.push(c.t+(c.he?` +${c.he}h`:'')+(c.sa?' SA':''))}
     const s=personStats(p,y,m);
     rows.push([p.nome,B.nome,p.ga||'',p.go||'',p.gg||GG_PADRAO,p.tel||'',p.placa||'',...cells,s.dias,s.sa,s.t2,s.dom,String(s.he).replace('.',',')].map(q).join(';'));
   });

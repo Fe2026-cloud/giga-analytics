@@ -76,8 +76,7 @@ function clsTurno(c){const t=turno(c.t);return t&&t===(D.turnos||[])[1]?'T2':'T1
 function celula(ds){
   const c=D.dias&&D.dias[ds];if(!c)return null;const t=turno(c.t);
   if(t){const k=clsTurno(c);return {cls:c.sa?'SA':k,k,sa:c.sa,rot:t.nome,hr:`${t.ini}–${fimTurno(t)}`,trab:true,cod:k==='T2'?'T2':'T1'}}
-  const m={F:'Folga',FE:'Férias',AF:'Afastado'};const ac=c.t==='F'&&!!c.sa;   // domingo de folga com acionamento
-  return {cls:c.t,rot:ac?'Folga · AC (acionamento)':m[c.t]||c.t,hr:'',trab:false,cod:ac?'F AC':c.t,ac}
+  const m={F:'Folga',FE:'Férias',AF:'Afastado'};return {cls:c.t,rot:m[c.t]||c.t,hr:'',trab:false,cod:c.t}
 }
 function plantonista(d){
   const L=D.plantonistas;if(!Array.isArray(L)||!L.length)return null;
@@ -104,7 +103,7 @@ function desenha(){
   for(let i=0;i<pri.getDay();i++)h+=`<div class="c vz"></div>`;
   for(let d=1;d<=nd;d++){const ds=`${y}-${pad(m+1)}-${pad(d)}`,c=celula(ds);
     h+=c?`<div class="c ${c.cls} ${ds===hs?'hj':''}"><span class="n">${d}</span>${c.trab?(c.sa?'SA':c.cod):c.cod}<i>${c.trab?c.hr.slice(0,5):''}</i></div>`:`<div class="c ${ds===hs?'hj':''}" style="background:var(--surface2);color:var(--text2)"><span class="n">${d}</span>·</div>`}
-  h+=`</div><div class="leg"><span class="chip T1">T1</span><span class="chip T2">T2</span><span class="chip SA">SA sobreaviso</span><span class="chip F">F folga</span><span class="chip F">F AC folga com acionamento</span><span class="chip FE">FE férias</span></div></div>`;
+  h+=`</div><div class="leg"><span class="chip T1">T1</span><span class="chip T2">T2</span><span class="chip SA">SA sobreaviso</span><span class="chip F">F folga</span><span class="chip FE">FE férias</span></div></div>`;
   // contatos
   const cs=[['GA',D.ga,D.tel_ga],['GO',D.go,D.tel_go],['GG',D.gg,D.tel_gg]].filter(x=>x[1]);
   if(cs.length)h+=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Contatos</div>${cs.map(x=>`<div><span>${esc(x[1])}<small>${x[0]}</small></span><span>${tel(x[1],x[2])}</span></div>`).join('')}</div>`;
