@@ -733,6 +733,44 @@ const shiftLen=()=>tmin(S.settings.jornada)+tmin(S.settings.intervalo);
 const endMin=c=>startMin(c)+shiftLen()+c.he*60;
 const sid=i=>S.settings.shifts[i].id;
 
+/* ---------- Rede Externa: quem entra de sobreaviso folga na véspera (sem passar de 5 dias seguidos) ----------
+   A folga é trazida de outro dia da mesma semana, para a semana continuar 5x2. */
+function aplicarFolgaVespera(){
+  if(B.frente!=='re'||!S.gen.length)return;
+  const st=S.settings,id1=sid(0),id2=sid(1),max=st.maxConsec||5;
+  const cel=(p,ds)=>S.grid[p.id+'|'+ds]||{t:'F'};
+  const trab=c=>c.t===id1||c.t===id2;
+  const valido=ds=>ds>=INICIO_S&&ds<=FIM_S;
+  const grava=(p,ds,v)=>{const k=p.id+'|'+ds,ant=S.grid[k];if(ant&&ant.m)v.m=1;S.grid[k]=v};
+  const corrida=(p,ds)=>{let n=1;for(const dir of [-1,1])for(let i=1;i<=12;i++){const x=iso(addD(parse(ds),dir*i));if(valido(x)&&trab(cel(p,x)))n++;else break}return n};   // dias seguidos se ds for de trabalho
+  const equipe=p=>ativos().filter(q=>(q.grupo||'')===(p.grupo||''));
+  const cfg=p=>(st.grupos||{})[p.grupo||'']||st;
+  const repoeT2=(p,ds)=>{const time=equipe(p),n=t=>time.filter(q=>cel(q,ds).t===t).length;
+    const cand=time.filter(q=>q.id!==p.id&&!q.soT1&&cel(q,ds).t===id1&&!cel(q,ds).sa);
+    if(n(id2)<(cfg(p).minT2||0)&&n(id1)>(cfg(p).minT1||0)&&cand.length)grava(cand[0],ds,{t:id2})};
+  ativos().forEach(p=>{
+    if(p.noSA)return;
+    for(let d=addD(INICIO_D,1);d<=FIM_D;d=addD(d,1)){
+      const ds=iso(d),vs=iso(addD(d,-1)),c=cel(p,ds),v=cel(p,vs);
+      if(!c.sa||v.sa||!trab(v))continue;                          // não é início de bloco, ou a véspera já é folga/ausência
+      const eraT2=v.t===id2;
+      grava(p,vs,{t:'F'});
+      // devolve o dia de trabalho em outra folga da mesma semana
+      const seg=monday(addD(d,-1)),time=equipe(p);
+      const op=[0,1,2,3,4,5,6].map(i=>iso(addD(seg,i))).filter(x=>{
+        if(x===vs||!valido(x)||cel(p,x).t!=='F'||parse(x).getDay()===0)return false;   // não tira folga de domingo
+        const prox=cel(p,iso(addD(parse(x),1)));if(prox.sa&&!cel(p,x).sa)return false;   // essa folga já é véspera de outro bloco
+        if(p.fixOff&&p.fixOff.includes((parse(x).getDay()+6)%7))return false;
+        return corrida(p,x)<=max;
+      });
+      const folgas=x=>time.filter(q=>cel(q,x).t==='F').length;
+      op.sort((a,b)=>folgas(b)-folgas(a));
+      if(op.length)grava(p,op[0],{t:eraT2&&!p.soT1?id2:id1});
+      if(eraT2)repoeT2(p,vs);
+    }
+  });
+  CC.clear();
+}
 /* célula resolvida: o que está gravado na grade + sobreaviso automático de domingo */
 function cellI(p,ds){
   const k=p.id+'|'+ds;let c=CC.get(k);
@@ -1464,6 +1502,7 @@ function projetar(){
     keep.forEach(([k,v])=>{S.grid[k]=v});
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
   aplicarLanc();aplicarFerias();
+  if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
@@ -1536,6 +1575,7 @@ function validate(from,to,only){
         else if(!c.auto)add(p,ds,'saF','err',`Sobreaviso em dia de ${(OFF[c.t]||'folga').toLowerCase()}`);
       }
       const prev=iso(addD(d,-1)),a=cellI(p,prev);
+      if(B.frente==='re'&&c.sa&&!a.sa&&isWork(a)&&prev>=INICIO_S)add(p,ds,'saVesp','err',`${p.nome.split(' ')[0]} entra de sobreaviso sem folga na véspera (${br(prev)})`,[prev,ds]);
       if(isWork(a)&&isWork(c)){
         const gap=1440+startMin(c)-endMin(a);
         if(gap<interMin)add(p,ds,'inter','err',`Interjornada de ${fmtMin(gap)} (mín. ${fmtH(st.inter)}) entre ${br(prev)} e ${br(ds)}`,[prev,ds]);
@@ -1791,8 +1831,8 @@ function renderChips(){
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
   $('#chips').innerHTML=
-    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.motor==='field'?rule('Domingo: '+st.domPct+'% da equipe')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
-    st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
+    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA'):'')+(B.motor==='field'?rule('Domingo: '+st.domPct+'% da equipe')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
+    st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
   const st=S.settings;
@@ -2111,7 +2151,7 @@ $('#rFile').addEventListener('change',e=>{
 });
 $('#regen').addEventListener('click',()=>{
   if(!confirm('Recriar apaga a escala inteira (inclusive ajustes manuais) e gera de novo de 14/12/2026 até o fim de 2027. Continuar?'))return;
-  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
+  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
 });
 
 /* ================= alertas ================= */
@@ -2296,6 +2336,7 @@ function regenerarGrupo(g,desde,ate){   // refaz a escala (do grupo/cidade, ou d
   }
   keep.forEach(([k,v])=>{S.grid[k]=v});
   CC.clear();
+  aplicarFolgaVespera();
 }
 /* excluir=true: a linha some de vez. Senão a linha vira 'TBD - VAGA ABERTA' (mesma cidade/GA/GO, sem dados pessoais) */
 function removerColab(p,desde,refazer,ate,excluir){
