@@ -841,7 +841,9 @@ function aplicarDomingoSA(){
 }
 /* ---------- Field: por cluster, no máximo 30% trabalham no domingo e 70% no sábado, em rodízio (5x2, até 5 dias seguidos) ---------- */
 const ehField=()=>B.frente!=='re'&&!!S.settings&&S.settings.motor==='field';
-const cotaDom=(n,g)=>Math.max(/VALE/i.test(g||'')&&n?1:0,Math.floor(n*0.3+1e-9)),cotaSab=n=>Math.round(n*0.7);
+/* Litoral Sul: 2 por domingo. No Litoral Sul e na Costa Sul, quem trabalha no domingo faz T1 na semana; os demais, T2 */
+const turnoPorDom=g=>B.id==='ls'||/COSTA SUL/i.test(g||'');
+const cotaDom=(n,g)=>B.id==='ls'?Math.min(2,n):Math.max(/VALE/i.test(g||'')&&n?1:0,Math.floor(n*0.3+1e-9)),cotaSab=n=>Math.round(n*0.7);
 function aplicarRodizioField(desde,soGrupo){
   if(!ehField()||!S.gen.length)return;
   const st=S.settings,id1=sid(0),id2=sid(1),max=st.maxConsec||5;
@@ -891,7 +893,7 @@ function aplicarRodizioField(desde,soGrupo){
         const quer=Math.round(vao.length*(cfg.t2Pct==null?50:cfg.t2Pct)/100);
         const semFds=p=>fixos.length&&!plano[p.id].fds[0]&&!plano[p.id].fds[1]?0:1;
         const ordem=vao.filter(p=>!p.soT1).sort((a,b)=>(fixo(b)-fixo(a))||semFds(a)-semFds(b)||t2[a.id]-t2[b.id]||a.id-b.id);
-        const noT2=new Set(ordem.slice(0,Math.max(quer,vao.filter(fixo).length)).map(p=>p.id));
+        const noT2=new Set((turnoPorDom(g)?ordem.filter(p=>!vaiDom.has(p.id)):ordem.slice(0,Math.max(quer,vao.filter(fixo).length))).map(p=>p.id));
         vao.forEach(p=>{const ant=S.grid[p.id+'|'+ds],g={t:noT2.has(p.id)?id2:id1};if(ant&&ant.he)g.he=ant.he;S.grid[p.id+'|'+ds]=g});
       }
       dias.forEach((ds,i)=>{if(val[i])time.forEach(p=>historico(p,ds))});
@@ -1634,7 +1636,10 @@ function projetar(){
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
-  if(ehField()&&S.settings.rodFS!==1){CC.clear();aplicarRodizioField();S.settings.rodFS=1}
+  if(ehField()&&S.settings.rodFS!==2){CC.clear();
+    if(S.settings.rodFS!==1||B.id==='ls')aplicarRodizioField();
+    else [...new Set(ativos().map(p=>p.grupo||''))].filter(turnoPorDom).forEach(g=>aplicarRodizioField(null,g));   // só a Costa Sul muda; os outros clusters ficam como estão
+    S.settings.rodFS=2}
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
@@ -1796,7 +1801,7 @@ function validate(from,to,only){
       if(!GR&&info.bad2)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id2)} com ${info.t2} (mín. ${m2}) em ${br(ds)}`});
       if(ehField()&&(wd===0||wd===6)){
         [...new Set(ativos().map(p=>p.grupo||''))].forEach(g=>{const time=ativos().filter(p=>(p.grupo||'')===g),disp=time.filter(p=>!['FE','AF'].includes(cellI(p,ds).t)),n=disp.filter(p=>isWork(cellI(p,ds))).length,q=wd===0?cotaDom(disp.length,g):cotaSab(disp.length);
-          if(wd===0?n>q:n!==q)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g||B.nome}: ${wd===0?'domingo':'sábado'} ${br(ds)} com ${n} trabalhando (${wd===0?'máx. ':''}${q} = ${wd===0?'30':'70'}%)`})});
+          if(wd===0?n>q:n!==q)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g||B.nome}: ${wd===0?'domingo':'sábado'} ${br(ds)} com ${n} trabalhando (${wd===0?'máx. ':''}${q})`})});
       }
       if(!GR&&wd===0&&!ehField()){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
     }
@@ -1969,7 +1974,7 @@ function renderChips(){
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
   $('#chips').innerHTML=
-    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule('Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
+    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+(B.id==='ls'?rule('Domingo = T1 na semana; demais T2'):rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Costa Sul: domingo = T1; demais T2'))+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
