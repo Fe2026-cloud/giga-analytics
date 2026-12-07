@@ -421,8 +421,8 @@ td.c.whoje:not(.tdy):not(.wsel){background-image:linear-gradient(color-mix(in sr
 .elefante{height:30px;width:auto;margin-left:4px;filter:invert(1);mix-blend-mode:screen;opacity:.55;pointer-events:none;user-select:none}
 @media (max-width:760px){.elefante{height:24px}}
 /* ---------- plantonista da semana ---------- */
-.plantaoRow{display:flex;justify-content:flex-end;margin:-2px 0 6px}
-.plantao{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 14px;border-radius:12px;background:var(--hoje);color:var(--hoje-fg);border:2px solid var(--hoje-borda);box-shadow:0 0 0 1px rgba(255,255,255,.15),0 4px 14px rgba(27,58,143,.45)}
+.plantaoRow{display:flex;justify-content:center;margin:-2px 0 6px}
+.plantao{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 14px;border-radius:12px;background:var(--hoje);color:var(--hoje-fg);border:2px solid var(--hoje-borda);box-shadow:0 0 0 1px rgba(255,255,255,.15),0 4px 14px rgba(27,58,143,.45)}
 .plantao .pl-t{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;opacity:.85}
 .plantao .pl-w{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.18)}
 .plantao .pl-n{font-size:15px;font-weight:800}
@@ -703,6 +703,7 @@ const saveCont=()=>{try{localStorage.setItem(CONTKEY,JSON.stringify(CONT))}catch
 
 const defSettings=()=>{const d=defSettings0();if(B.motor==='field'&&B.cfg)Object.assign(d,JSON.parse(JSON.stringify(B.cfg)));return d};
 const ehGestor=()=>B.motor==='gestor';
+const abert=id=>ehGestor()&&id==='T2';   // Gestores: abertura, sem horário
 const defSettings0=()=>ehGestor()?{motor:'gestor',minSA:0,maxBlock:7,saShift:'T1',saJanela:'conforme a escala',domAutoSA:false,maxHE:2,inter:11,maxConsec:7,jornada:'08:00',intervalo:'01:00',domOff:0,minT1:0,minT2:0,minT1Dom:0,minT2Dom:0,
   shifts:[{id:'T1',nome:'Normal',ini:'08:00'},{id:'T2',nome:'Abertura',ini:'07:00'}]}:B.motor==='rede'?Object.assign({
   motor:'rede',minSA:2,maxBlock:5,saShift:'T1',saJanela:'19:24–23:59 e 00:01–06:00',domAutoSA:false,
@@ -1655,7 +1656,7 @@ function projetar(){
     ensureWeeks(INICIO_D,FIM_D);
     keep.forEach(([k,v])=>{S.grid[k]=v});
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
-  if(ehGestor()){if(!S.settings.semeado){semearGestores();S.settings.semeado=1}CC.clear();save();return}
+  if(ehGestor()){if(S.settings.semeado!==2){semearGestores();S.settings.semeado=2}   /* 2: escala preenchida até o fim de 2027 */CC.clear();save();return}
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
@@ -1962,9 +1963,9 @@ ${partes.join(' · ')}`:'calculando…')}">${pronto?tot:'…'}</td>`}
     for(const d of days){
       const k=ds(d),c=cellI(p,k),wd=new Date(y,m,d).getDay(),mk=V.mark.get(p.id+'|'+k);
       if(c.pre){h+=`<td class="c pre${wd%6===0?' we':''}${um?' um':''}" title="Antes do início da escala (14/12/2026)">·</td>`;continue}
-      const label=shiftOf(c.t)?`${shiftOf(c.t).nome} ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:OFF[c.t];
+      const label=abert(c.t)?'Abertura':shiftOf(c.t)?`${shiftOf(c.t).nome} ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:OFF[c.t];
       const fe0=feriadoDe(k);const tip=`${fe0?'★ FERIADO: '+fe0.nome+'\n':''}${p.nome} · ${WD[wd]} ${br(k)}: ${label}${c.he?` +${fmtH(c.he)} extra`:''}${c.fsa?' · sobreaviso: conta como folga; se for acionado, é remunerado':c.sa?(c.auto?' · sobreaviso (automático, trabalha no domingo)':' · sobreaviso'):''}${mk?'\n⚠ '+mk.msgs.join('\n⚠ '):''}`;
-      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?`<span class="sa">${c.fsa&&ehGestor()?'AC':'SA'}</span>`:''}</td>`;
+      h+=`<td class="c${wd===1?' mon':''}${wd%6===0?' we':''}${c.sa?' hasSA':''}${c.m?' ov':''}${c.auto?' auto':''}${mk?' '+mk.sev:''}${k===todayS?' tdy':''}${feriadoDe(k)?' fer'+(feriadoDe(k).tipo==='facultativo'?' fac':''):''}${um?' um':''}" data-k="${p.id}|${k}" data-t="${c.t}" draggable="${RO?'false':'true'}" title="${esc(tip)}">${um&&shiftOf(c.t)&&!abert(c.t)?`${c.t} · ${shiftOf(c.t).ini}–${hm(endMin({...c,he:0}))}`:abert(c.t)?'Abert.':c.t}${c.he?`<span class="he">+${String(c.he).replace('.',',')}</span>`:''}${c.sa?`<span class="sa">${c.fsa&&ehGestor()?'AC':'SA'}</span>`:''}</td>`;
     }
     h+=`<td class="tt hi">${ps.dias}</td><td class="tt${ps.sa?' hi':''}">${ps.sa||''}</td><td class="tt">${ps.t2||''}</td><td class="tt">${ps.dom||''}</td><td class="tt${ps.he?' hi':''}">${ps.he?String(ps.he).replace('.',','):''}</td></tr>`;
   }
@@ -1998,14 +1999,14 @@ function renderChips(){
   $('#nAl').textContent=V.issues.length;$('#alertas').classList.toggle('alert',V.issues.length>0);
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
-  if(ehGestor()){$('#chips').innerHTML=rule('Escala dos gestores de área')+rule('SA = sobreaviso')+rule('AC = acionamento')+rule('Abertura 07:00');return}
+  if(ehGestor()){$('#chips').innerHTML=rule('Escala dos gestores de área')+rule('SA = sobreaviso')+rule('AC = acionamento')+rule('Abert. = abertura');return}
   $('#chips').innerHTML=
     rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('Turno único: T1')+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
   const st=S.settings;
-  $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${s.id}</i>${esc(s.nome)} ${s.ini}–${hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
+  $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${abert(s.id)?'Abert.':s.id}</i>${esc(s.nome)}${abert(s.id)?'':' '+s.ini+'–'+hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
    `<span><i class="sw" style="background:var(--F-bg);color:var(--F-fg)">F</i>Folga</span>`+
    `<span><i class="sw" style="background:var(--feriado);color:#fff;font-size:9px">★</i>Feriado (claro = ponto facultativo)</span>`+
    `<span><i class="sw" style="background:var(--FE-bg);color:var(--FE-fg)">FE</i>Férias</span>`+
@@ -2038,7 +2039,7 @@ function openCellPop(td){
   document.querySelectorAll('td.sel').forEach(e=>e.classList.remove('sel'));td.classList.add('sel');
   const mk=V.mark.get(pid+'|'+ds);
   let h=`<h3>${esc(p.nome)}</h3><div class="sub">${WD[parse(ds).getDay()]}, ${br(ds)}/${ds.slice(0,4)}</div><div class="grid g3">`;
-  st.shifts.filter(sh=>!(ehField()&&sh.id===sid(1))).forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${esc(sh.nome)}</b><small>${sh.ini}–${hm(tmin(sh.ini)+shiftLen())}</small></button>`});
+  st.shifts.filter(sh=>!(ehField()&&sh.id===sid(1))).forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${abert(sh.id)?'Abert.':esc(sh.nome)}</b><small>${abert(sh.id)?'Abertura':sh.ini+'–'+hm(tmin(sh.ini)+shiftLen())}</small></button>`});
   h+=`<span></span>`;
   Object.entries(OFF).forEach(([k,v])=>{h+=`<button class="opt${c.t===k?' on':''}" data-a="t" data-v="${k}"><b>${k}</b><small>${v}</small></button>`});
   h+='</div>';
