@@ -473,7 +473,6 @@ td.c.whoje:not(.tdy):not(.wsel){background-image:linear-gradient(color-mix(in sr
     <button class="btn edit-only" id="swap">⇄ Trocar colaboradores</button>
     <button class="btn edit-only" id="pessoas" title="Adicionar um colaborador a esta tabela">+ Colaborador</button>
     <button class="btn edit-only" id="remover" title="Remover um colaborador desta tabela">− Colaborador</button>
-    <button class="btn edit-only" id="regen" title="Apaga a escala desta tabela e gera de novo a partir deste mês">Recriar escala</button>
     <button class="btn" id="alertas">Alertas <span class="chip" id="nAl" style="padding:0 7px">0</span></button>
     <button class="btn" id="regras">Regras</button>
     <button class="btn" id="csv">Exportar CSV</button>
@@ -621,7 +620,7 @@ td.c.whoje:not(.tdy):not(.wsel){background-image:linear-gradient(color-mix(in sr
     <label>Domingo · 2º turno<input type="number" id="rT2D" min="0" max="20" step="1"></label>
   </div>
   <label class="chk"><input type="checkbox" id="rDomAuto"> Quem trabalha no domingo fica de sobreaviso automaticamente</label>
-  <p class="hint">Mudar jornada ou turnos vale já para a validação. Para refazer folgas e turnos com as novas regras, use "Recriar escala".</p>
+  <p class="hint">Mudar jornada ou turnos vale já para a validação. Para refazer folgas e turnos de uma equipe, edite um colaborador e marque "Refazer a escala da equipe".</p>
   <h4>Feriados municipais</h4>
   <label>Um por linha: dd/mm Nome (todo ano) ou dd/mm/aaaa Nome<textarea id="rFer" rows="3" placeholder="26/01 Aniversário de Santos&#10;20/04 Aniversário de Caraguatatuba" style="width:100%;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:7px 11px;font:inherit"></textarea></label>
   <p class="hint">Já marcados sozinhos: feriados nacionais, 9 de julho (SP) e, mais claros, Carnaval e Corpus Christi (pontos facultativos). Vale para todas as tabelas.</p>
@@ -2327,10 +2326,6 @@ $('#rFile').addEventListener('change',e=>{
   r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.grid||!o.gen)throw 0;commit();applySnap(r.result);changed();toast('Backup carregado.',true);$('#dlgRules').close()}catch(x){alert('Arquivo de backup inválido.')}};
   r.readAsText(f);e.target.value='';
 });
-$('#regen').addEventListener('click',()=>{
-  if(!confirm('Recriar apaga a escala inteira (inclusive ajustes manuais) e gera de novo de 14/12/2026 até o fim de 2027. Continuar?'))return;
-  if(ehGestor()){toast('A escala dos gestores é editada dia a dia; não há geração automática.');return}commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();aplicarDomingoSA();aplicarRodizioField();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
-});
 
 /* ================= alertas ================= */
 function renderDrawer(){
@@ -2603,7 +2598,7 @@ $('#fPerson').addEventListener('submit',e=>{
   else if(refaz)regenerarGrupo(p.grupo||'',refazDe);
   syncFilters();changed();renderNav();
   if(refaz||trocados){toast(`Dados salvos.${trocados?` ${trocados} T2 de ${nome.split(' ')[0]} trocado${trocados>1?'s':''} por T1.`:''}${refaz?` Escala da equipe refeita de ${br(iso(monday(parse(refazDe))))} em diante.`:''}`,true);return}
-  toast(eraVaga&&p.status==='Ativo'?`${nome} ocupa a vaga; escala da cidade/equipe refeita de ${br(remDataPadrao())}.`:novo?`${nome} adicionado(a). Semanas já geradas ficam seg–sex no 1º turno; ajuste ou use "Recriar escala".`:'Dados salvos.',true);
+  toast(eraVaga&&p.status==='Ativo'?`${nome} ocupa a vaga; escala da cidade/equipe refeita de ${br(remDataPadrao())}.`:novo?`${nome} adicionado(a). Semanas já geradas ficam seg–sex no 1º turno; ajuste os dias no painel.`:'Dados salvos.',true);
 });
 $('#fAl').addEventListener('change',e=>{filters.onlyIssues=e.target.checked;render()});
 const go=n=>{view.m+=n;if(view.m<0){view.m=11;view.y--}if(view.m>11){view.m=0;view.y++}
