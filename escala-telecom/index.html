@@ -839,6 +839,66 @@ function aplicarDomingoSA(){
   }
   CC.clear();
 }
+/* ---------- Field: por cluster, no máximo 30% trabalham no domingo e 70% no sábado, em rodízio (5x2, até 5 dias seguidos) ---------- */
+const ehField=()=>B.frente!=='re'&&!!S.settings&&S.settings.motor==='field';
+const cotaDom=(n,g)=>Math.max(/VALE/i.test(g||'')&&n?1:0,Math.floor(n*0.3+1e-9)),cotaSab=n=>Math.round(n*0.7);
+function aplicarRodizioField(desde,soGrupo){
+  if(!ehField()||!S.gen.length)return;
+  const st=S.settings,id1=sid(0),id2=sid(1),max=st.maxConsec||5;
+  const cel=(p,ds)=>S.grid[p.id+'|'+ds]||{t:'F'};
+  const trab=c=>c.t===id1||c.t===id2,ausente=c=>c.t==='FE'||c.t==='AF';
+  const grupos=[...new Set(ativos().map(p=>p.grupo||''))].filter(g=>soGrupo==null||g===soGrupo);
+  const ini=desde&&desde>INICIO_S?iso(monday(parse(desde))):iso(monday(INICIO_D));
+  grupos.forEach(g=>{
+    const time=ativos().filter(p=>(p.grupo||'')===g),cfg=(st.grupos||{})[g]||st;
+    const fixos=((cfg.costa&&cfg.costa.fixoT2)||[]),fixo=p=>fixos.some(n=>p.nome.startsWith(n));
+    const dom={},sab={},t2={},ult={};
+    time.forEach(p=>{dom[p.id]=sab[p.id]=t2[p.id]=0});
+    const historico=(p,ds)=>{const c=cel(p,ds),w=parse(ds).getDay();if(trab(c)){if(w===0){dom[p.id]++;ult[p.id]=ds}if(w===6)sab[p.id]++;if(c.t===id2)t2[p.id]++}};
+    for(let d=INICIO_D;iso(d)<ini;d=addD(d,1))time.forEach(p=>historico(p,iso(d)));
+    for(let seg=parse(ini);seg<=FIM_D;seg=addD(seg,7)){
+      const dias=[0,1,2,3,4,5,6].map(i=>iso(addD(seg,i))),val=dias.map(d=>d>=INICIO_S&&d<=iso(addD(FIM_D,6)));   // fecha a semana que passa de 31/12
+      const pode=(p,i)=>val[i]&&!ausente(cel(p,dias[i]));
+      const antes={};                                   // dias seguidos trabalhados até o domingo anterior
+      time.forEach(p=>{let n=0;for(let k=1;k<=10;k++){const x=iso(addD(seg,-k));if(x>=INICIO_S&&trab(cel(p,x)))n++;else break}antes[p.id]=n});
+      const sabAnt=iso(addD(seg,-2)),domAnt=iso(addD(seg,-1));
+      // domingo: quem menos trabalhou em domingos e não trabalhou no último
+      const nDom=time.filter(p=>pode(p,6)).length;
+      const vaiDom=new Set(time.filter(p=>pode(p,6)&&!fixo(p)).sort((a,b)=>(ult[a.id]===domAnt)-(ult[b.id]===domAnt)||dom[a.id]-dom[b.id]||antes[a.id]-antes[b.id]||a.id-b.id).slice(0,cotaDom(nDom,g)).map(p=>p.id));
+      // sábado: entra primeiro quem precisa (trabalhou no último domingo), depois quem menos trabalhou em sábados
+      const nSab=time.filter(p=>pode(p,5)).length;
+      const precisa=p=>(fixo(p)||(antes[p.id]>0&&!vaiDom.has(p.id)))?0:1;
+      const vaiSab=new Set(time.filter(p=>pode(p,5)).sort((a,b)=>precisa(a)-precisa(b)||sab[a.id]-sab[b.id]||(cel(a,sabAnt).t!=='F')-(cel(b,sabAnt).t!=='F')||a.id-b.id).slice(0,cotaSab(nSab)).map(p=>p.id));
+      // folgas de segunda a sexta: 1 para cada dia de fim de semana trabalhado, equilibrando os dias
+      const carga=[0,0,0,0,0],plano={};
+      time.slice().sort((a,b)=>(fixo(b)-fixo(a))||((vaiDom.has(b.id)+vaiSab.has(b.id))-(vaiDom.has(a.id)+vaiSab.has(a.id)))||a.id-b.id).forEach(p=>{
+        const fds=[vaiSab.has(p.id),vaiDom.has(p.id)];
+        const livres=[0,1,2,3,4].filter(i=>pode(p,i));
+        const serve=offs=>{let r=antes[p.id];for(let i=0;i<7;i++){const w=i<5?(pode(p,i)&&!offs.includes(i)):pode(p,i)&&fds[i-5];r=w?r+1:0;if(r>max)return false}return true};
+        const combos=k=>k===0?[[]]:livres.flatMap((x,i)=>k===1?[[x]]:livres.slice(i+1).flatMap(y=>k===2?[[x,y]]:livres.slice(livres.indexOf(y)+1).map(z=>[x,y,z])));
+        const alvo=Math.min(fds[0]+fds[1],livres.length);
+        let op=[];for(let k=alvo;k<=3&&!op.length;k++)op=combos(k).filter(serve);
+        if(fixo(p)&&livres.includes(0)){const f=op.filter(o=>o.includes(0));if(f.length)op=f}
+        const custo=o=>o.reduce((a,i)=>a+carga[i],0)*10+(o.length===2&&Math.abs(o[0]-o[1])===1?1:0);
+        const esc2=op.sort((a,b)=>custo(a)-custo(b))[0]||[];
+        esc2.forEach(i=>carga[i]++);plano[p.id]={offs:esc2,fds};
+      });
+      // grava e reparte os turnos do dia
+      for(let i=0;i<7;i++){
+        if(!val[i])continue;
+        const ds=dias[i],vao=time.filter(p=>pode(p,i)&&(i<5?!plano[p.id].offs.includes(i):plano[p.id].fds[i-5]));
+        time.filter(p=>pode(p,i)&&!vao.includes(p)).forEach(p=>{S.grid[p.id+'|'+ds]={t:'F'}});
+        const quer=Math.round(vao.length*(cfg.t2Pct==null?50:cfg.t2Pct)/100);
+        const semFds=p=>fixos.length&&!plano[p.id].fds[0]&&!plano[p.id].fds[1]?0:1;
+        const ordem=vao.filter(p=>!p.soT1).sort((a,b)=>(fixo(b)-fixo(a))||semFds(a)-semFds(b)||t2[a.id]-t2[b.id]||a.id-b.id);
+        const noT2=new Set(ordem.slice(0,Math.max(quer,vao.filter(fixo).length)).map(p=>p.id));
+        vao.forEach(p=>{const ant=S.grid[p.id+'|'+ds],g={t:noT2.has(p.id)?id2:id1};if(ant&&ant.he)g.he=ant.he;S.grid[p.id+'|'+ds]=g});
+      }
+      dias.forEach((ds,i)=>{if(val[i])time.forEach(p=>historico(p,ds))});
+    }
+  });
+  CC.clear();
+}
 /* célula resolvida: o que está gravado na grade + sobreaviso automático de domingo */
 function cellI(p,ds){
   const k=p.id+'|'+ds;let c=CC.get(k);
@@ -1567,13 +1627,14 @@ function projetar(){
   if(S.inicio!==INICIO_S||((S.settings.motor==='field'||B.gv)&&S.gv!==GV)){
     S.gv=GV;
     const keep=Object.entries(S.grid).filter(([k,v])=>v.m&&k.split('|')[1]>=INICIO_S);
-    S.grid={};S.gen=[];S.inicio=INICIO_S;delete S.settings.vespera;delete S.settings.domSA;
+    S.grid={};S.gen=[];S.inicio=INICIO_S;delete S.settings.vespera;delete S.settings.domSA;delete S.settings.rodFS;
     ensureWeeks(INICIO_D,FIM_D);
     keep.forEach(([k,v])=>{S.grid[k]=v});
   }else{S.gv=GV;ensureWeeks(INICIO_D,FIM_D)}
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
+  if(ehField()&&S.settings.rodFS!==1){CC.clear();aplicarRodizioField();S.settings.rodFS=1}
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
@@ -1721,10 +1782,10 @@ function validate(from,to,only){
           const cfg=GR[g],o=G[g]||{sa:0,t1:0,t2:0,off:0},dm=wd===0;
           if(o.sa<cfg.minSA)out.issues.push({pid:null,ds,type:'cob',sev:'err',msg:`${g}: sobreaviso com ${o.sa} de ${cfg.minSA} em ${br(ds)}`});
           const a1=dm?cfg.minT1Dom:cfg.minT1,a2=dm?cfg.minT2Dom:cfg.minT2;
-          if(o.t1+(o.fsa||0)<a1){info.bad1=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id1)} com ${o.t1} (mín. ${a1}) em ${br(ds)}`})}
-          if(o.t2<a2){info.bad2=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id2)} com ${o.t2} (mín. ${a2}) em ${br(ds)}`})}
-          if(cfg.costa&&cfg.costa.maxFolga&&wd!==0&&o.fol>cfg.costa.maxFolga)out.issues.push({pid:null,ds,type:'folgasDia',sev:'err',msg:`${g}: ${o.fol} folgas em ${br(ds)} (máx. ${cfg.costa.maxFolga} no mesmo dia)`});
-          const need=grpDomOff(g,cfg);if(dm&&o.off<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g}: domingo ${br(ds)} com ${o.off} folgas (mín. ${need})`});
+          if(!(ehField()&&(wd===0||wd===6))&&o.t1+(o.fsa||0)<a1){info.bad1=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id1)} com ${o.t1} (mín. ${a1}) em ${br(ds)}`})}
+          if(!(ehField()&&(wd===0||wd===6))&&o.t2<a2){info.bad2=true;out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${g}: ${shName(id2)} com ${o.t2} (mín. ${a2}) em ${br(ds)}`})}
+          if(cfg.costa&&cfg.costa.maxFolga&&wd!==0&&!ehField()&&o.fol>cfg.costa.maxFolga)out.issues.push({pid:null,ds,type:'folgasDia',sev:'err',msg:`${g}: ${o.fol} folgas em ${br(ds)} (máx. ${cfg.costa.maxFolga} no mesmo dia)`});
+          const need=grpDomOff(g,cfg);if(dm&&!ehField()&&o.off<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g}: domingo ${br(ds)} com ${o.off} folgas (mín. ${need})`});
         }
       }
       out.day[ds]=info;
@@ -1733,7 +1794,11 @@ function validate(from,to,only){
       if(st.parSA==='expNov'&&info.sa===2&&!(info.ex.includes('E')&&info.ex.includes('N')))out.issues.push({pid:null,ds,type:'saExp',sev:'err',msg:`Sobreaviso em ${br(ds)} sem 1 experiente + 1 novato (${info.saN.map(n=>n.split(' ')[0]).join(' e ')})`});
       if(!GR&&info.bad1)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id1)} com ${info.t1} (mín. ${m1}) em ${br(ds)}`});
       if(!GR&&info.bad2)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id2)} com ${info.t2} (mín. ${m2}) em ${br(ds)}`});
-      if(!GR&&wd===0){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
+      if(ehField()&&(wd===0||wd===6)){
+        [...new Set(ativos().map(p=>p.grupo||''))].forEach(g=>{const time=ativos().filter(p=>(p.grupo||'')===g),disp=time.filter(p=>!['FE','AF'].includes(cellI(p,ds).t)),n=disp.filter(p=>isWork(cellI(p,ds))).length,q=wd===0?cotaDom(disp.length,g):cotaSab(disp.length);
+          if(wd===0?n>q:n!==q)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g||B.nome}: ${wd===0?'domingo':'sábado'} ${br(ds)} com ${n} trabalhando (${wd===0?'máx. ':''}${q} = ${wd===0?'30':'70'}%)`})});
+      }
+      if(!GR&&wd===0&&!ehField()){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
     }
   }
   return out;
@@ -1904,7 +1969,7 @@ function renderChips(){
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
   $('#chips').innerHTML=
-    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule('Domingo: '+st.domPct+'% da equipe')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
+    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule('Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
@@ -2224,7 +2289,7 @@ $('#rFile').addEventListener('change',e=>{
 });
 $('#regen').addEventListener('click',()=>{
   if(!confirm('Recriar apaga a escala inteira (inclusive ajustes manuais) e gera de novo de 14/12/2026 até o fim de 2027. Continuar?'))return;
-  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();aplicarDomingoSA();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
+  commit();S.grid={};S.gen=[];S.inicio=INICIO_S;S.gv=2;ensureWeeks(INICIO_D,FIM_D);aplicarFolgaVespera();aplicarDomingoSA();aplicarRodizioField();changed();toast('Escala recriada de '+br(INICIO_S)+'/2026 até o fim de 2027.',true);
 });
 
 /* ================= alertas ================= */
@@ -2410,6 +2475,7 @@ function regenerarGrupo(g,desde,ate){   // refaz a escala (do grupo/cidade, ou d
   keep.forEach(([k,v])=>{S.grid[k]=v});
   CC.clear();
   aplicarFolgaVespera();aplicarDomingoSA();
+  aplicarRodizioField(iw0,S.settings.grupos?g:null);
 }
 /* excluir=true: a linha some de vez. Senão a linha vira 'TBD - VAGA ABERTA' (mesma cidade/GA/GO, sem dados pessoais) */
 function removerColab(p,desde,refazer,ate,excluir){
