@@ -841,8 +841,7 @@ function aplicarDomingoSA(){
 }
 /* ---------- Field: por cluster, no máximo 30% trabalham no domingo e 70% no sábado, em rodízio (5x2, até 5 dias seguidos) ---------- */
 const ehField=()=>B.frente!=='re'&&!!S.settings&&S.settings.motor==='field';
-/* Litoral Sul: 2 por domingo. No Litoral Sul e na Costa Sul, quem trabalha no domingo faz T1 na semana; os demais, T2 */
-const turnoPorDom=g=>B.id==='ls'||/COSTA SUL/i.test(g||'');
+/* Litoral Sul: 2 por domingo */
 const cotaDom=(n,g)=>B.id==='ls'?Math.min(2,n):Math.max(/VALE/i.test(g||'')&&n?1:0,Math.floor(n*0.3+1e-9)),cotaSab=n=>Math.round(n*0.7);
 function aplicarRodizioField(desde,soGrupo){
   if(!ehField()||!S.gen.length)return;
@@ -890,11 +889,7 @@ function aplicarRodizioField(desde,soGrupo){
         if(!val[i])continue;
         const ds=dias[i],vao=time.filter(p=>pode(p,i)&&(i<5?!plano[p.id].offs.includes(i):plano[p.id].fds[i-5]));
         time.filter(p=>pode(p,i)&&!vao.includes(p)).forEach(p=>{S.grid[p.id+'|'+ds]={t:'F'}});
-        const quer=Math.round(vao.length*(cfg.t2Pct==null?50:cfg.t2Pct)/100);
-        const semFds=p=>fixos.length&&!plano[p.id].fds[0]&&!plano[p.id].fds[1]?0:1;
-        const ordem=vao.filter(p=>!p.soT1).sort((a,b)=>(fixo(b)-fixo(a))||semFds(a)-semFds(b)||t2[a.id]-t2[b.id]||a.id-b.id);
-        const noT2=new Set((turnoPorDom(g)?ordem.filter(p=>!vaiDom.has(p.id)):ordem.slice(0,Math.max(quer,vao.filter(fixo).length))).map(p=>p.id));
-        vao.forEach(p=>{const ant=S.grid[p.id+'|'+ds],g={t:noT2.has(p.id)?id2:id1};if(ant&&ant.he)g.he=ant.he;S.grid[p.id+'|'+ds]=g});
+        vao.forEach(p=>{const ant=S.grid[p.id+'|'+ds],g={t:id1};   /* Field só tem o 1º turno */if(ant&&ant.he)g.he=ant.he;S.grid[p.id+'|'+ds]=g});
       }
       dias.forEach((ds,i)=>{if(val[i])time.forEach(p=>historico(p,ds))});
     }
@@ -1636,10 +1631,10 @@ function projetar(){
   aplicarLanc();aplicarFerias();
   if(B.frente==='re'&&S.settings.vespera!==1){CC.clear();aplicarFolgaVespera();S.settings.vespera=1}   // uma única vez por tabela
   if(B.frente==='re'&&S.settings.domSA!==2){CC.clear();aplicarDomingoSA();S.settings.domSA=2}
-  if(ehField()&&S.settings.rodFS!==2){CC.clear();
-    if(S.settings.rodFS!==1||B.id==='ls')aplicarRodizioField();
-    else [...new Set(ativos().map(p=>p.grupo||''))].filter(turnoPorDom).forEach(g=>aplicarRodizioField(null,g));   // só a Costa Sul muda; os outros clusters ficam como estão
-    S.settings.rodFS=2}
+  if(ehField()&&S.settings.rodFS!==3){CC.clear();
+    if(S.settings.rodFS!==2)aplicarRodizioField();
+    Object.values(S.grid).forEach(c=>{if(c.t===sid(1))c.t=sid(0)});   // Field deixa de ter 2º turno
+    S.settings.rodFS=3}
   CC.clear();save();
 }
 /* lançamentos combinados com a gestão (férias e coberturas), gravados uma única vez como ajuste manual da tabela */
@@ -1705,6 +1700,7 @@ function validate(from,to,only){
       const ds=iso(d),c=cellI(p,ds);
       if(c.he>st.maxHE)add(p,ds,'he','err',`Hora extra de ${fmtH(c.he)} acima do limite de ${fmtH(st.maxHE)}/dia`);
       if(isWork(c)&&p.fixOff&&p.fixOff.includes((d.getDay()+6)%7))add(p,ds,'fixo','err',`${p.nome.split(' ')[0]} tem folga fixa em ${['segunda','terça','quarta','quinta','sexta','sábado','domingo'][(d.getDay()+6)%7]}`);
+      if(ehField()&&c.t===sid(1))add(p,ds,'fixo','err',`O Field não tem 2º turno`);
       if(isWork(c)&&p.soT1&&c.t!==sid(0))add(p,ds,'fixo','err',`${p.nome.split(' ')[0]} só faz o ${shName(sid(0))}`);
       if(c.sa&&p.noSA)add(p,ds,'saNo','err',`${p.nome.split(' ')[0]} não faz sobreaviso`);
       if(c.sa){
@@ -1974,12 +1970,12 @@ function renderChips(){
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
   $('#chips').innerHTML=
-    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+(B.id==='ls'?rule('Domingo = T1 na semana; demais T2'):rule('2º turno: '+(st.t2Pct==null?50:st.t2Pct)+'%')+rule('Costa Sul: domingo = T1; demais T2'))+rule('Folgas rotativas'):'')+
+    rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('Turno único: T1')+rule('Folgas rotativas'):'')+
     st2(c.inter||0,'interjornada')+st2(c.he||0,'HE')+st2((c.sem||0)+(c.seq||0)+(c.fixo||0)+(c.domMes||0),'5x2')+st2((c.saT||0)+(c.saF||0)+(c.saNo||0)+(c.saExp||0)+(c.saFixo||0)+(c.saBl||0)+(c.saVesp||0),'SA fora da regra')+st2((c.cob||0)+(c.cobT||0)+(c.dom||0)+(c.folgasDia||0),'dias s/ cobertura');
 }
 function renderLegend(){
   const st=S.settings;
-  $('#legend').innerHTML=st.shifts.map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${s.id}</i>${esc(s.nome)} ${s.ini}–${hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
+  $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${s.id}</i>${esc(s.nome)} ${s.ini}–${hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
    `<span><i class="sw" style="background:var(--F-bg);color:var(--F-fg)">F</i>Folga</span>`+
    `<span><i class="sw" style="background:var(--feriado);color:#fff;font-size:9px">★</i>Feriado (claro = ponto facultativo)</span>`+
    `<span><i class="sw" style="background:var(--FE-bg);color:var(--FE-fg)">FE</i>Férias</span>`+
@@ -2012,7 +2008,7 @@ function openCellPop(td){
   document.querySelectorAll('td.sel').forEach(e=>e.classList.remove('sel'));td.classList.add('sel');
   const mk=V.mark.get(pid+'|'+ds);
   let h=`<h3>${esc(p.nome)}</h3><div class="sub">${WD[parse(ds).getDay()]}, ${br(ds)}/${ds.slice(0,4)}</div><div class="grid g3">`;
-  st.shifts.forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${esc(sh.nome)}</b><small>${sh.ini}–${hm(tmin(sh.ini)+shiftLen())}</small></button>`});
+  st.shifts.filter(sh=>!(ehField()&&sh.id===sid(1))).forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${esc(sh.nome)}</b><small>${sh.ini}–${hm(tmin(sh.ini)+shiftLen())}</small></button>`});
   h+=`<span></span>`;
   Object.entries(OFF).forEach(([k,v])=>{h+=`<button class="opt${c.t===k?' on':''}" data-a="t" data-v="${k}"><b>${k}</b><small>${v}</small></button>`});
   h+='</div>';
