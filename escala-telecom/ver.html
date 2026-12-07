@@ -76,7 +76,8 @@ function clsTurno(c){const t=turno(c.t);return t&&t===(D.turnos||[])[1]?'T2':'T1
 function celula(ds){
   const c=D.dias&&D.dias[ds];if(!c)return null;const t=turno(c.t);
   if(t){const k=clsTurno(c);return {cls:c.sa?'SA':k,k,sa:c.sa,rot:t.nome,hr:`${t.ini}–${fimTurno(t)}`,trab:true,cod:k==='T2'?'T2':'T1'}}
-  const m={F:'Folga',FE:'Férias',AF:'Afastado'};return {cls:c.t,rot:m[c.t]||c.t,hr:'',trab:false,cod:c.t}
+  const m={F:'Folga',FE:'Férias',AF:'Afastado'};const fsa=c.t==='F'&&!!c.sa;   // domingo de folga em sobreaviso
+  return {cls:fsa?'SA':c.t,rot:fsa?'Folga · sobreaviso (pode ser acionado)':m[c.t]||c.t,hr:'',trab:false,cod:fsa?'F SA':c.t}
 }
 function plantonista(d){
   const L=D.plantonistas;if(!Array.isArray(L)||!L.length)return null;
