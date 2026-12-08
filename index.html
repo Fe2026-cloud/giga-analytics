@@ -2112,11 +2112,28 @@
   </div>
 </div>
 
+<!-- Senha temporária gerada pelo administrador: aparece uma única vez -->
+<div class="modal-backdrop" id="novaSenhaBackdrop">
+  <div class="modal" style="max-width:420px;">
+    <h3>Nova senha gerada</h3>
+    <div class="desc" id="novaSenhaPara"></div>
+    <div class="form-group">
+      <label for="novaSenhaValor">Senha temporária</label>
+      <input type="text" id="novaSenhaValor" readonly spellcheck="false" autocomplete="off" style="font-family:monospace;font-size:20px;letter-spacing:1px;text-align:center;">
+    </div>
+    <div class="desc" id="novaSenhaAviso"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="btnFecharNovaSenha">Fechar</button>
+      <button type="button" class="btn primary" id="btnCopiarNovaSenha">Copiar senha</button>
+    </div>
+  </div>
+</div>
+
 <!-- Bloqueio obrigatório de troca de senha no 1º acesso (conta criada pelo admin) — sem opção de fechar/cancelar -->
 <div class="modal-backdrop" id="trocarSenhaBackdrop">
   <div class="modal" style="max-width:420px;">
     <h3>Defina sua senha</h3>
-    <div class="desc">Sua conta foi criada com uma senha padrão. Antes de continuar, defina uma senha só sua (mínimo 6 caracteres).</div>
+    <div class="desc">Você entrou com uma senha temporária. Antes de continuar, defina uma senha só sua (mínimo 6 caracteres).</div>
     <form id="formTrocarSenha">
       <div class="form-group">
         <label for="trocarSenhaNova">Nova senha</label>
@@ -9422,7 +9439,7 @@ async function renderAdministracao(){
     </form>
   </div>
   <div class="panel"><div class="panel-head"><h3>Usuários</h3><div class="desc">${data.length} conta(s) · papel e acesso de cada pessoa</div></div>`;
-  html += '<div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Ativo</th><th>Desde</th></tr></thead><tbody>';
+  html += '<div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Ativo</th><th>Desde</th><th>Senha</th></tr></thead><tbody>';
   data.forEach(u => {
     const dt = new Date(u.created_at).toLocaleDateString('pt-BR');
     html += '<tr>'
@@ -9433,10 +9450,17 @@ async function renderAdministracao(){
       + '</select></td>'
       + '<td><input type="checkbox" class="admin-ativo-check" data-user-id="' + u.id + '"' + (u.ativo ? ' checked' : '') + '></td>'
       + '<td>' + dt + '</td>'
+      + '<td>' + (u.id === CURRENT_USER.id
+          ? '<span style="color:var(--text-dim);">sua conta</span>'
+          : '<button type="button" class="btn ghost admin-nova-senha" data-user-id="' + u.id + '">Gerar nova senha</button>') + '</td>'
       + '</tr>';
   });
   html += '</tbody></table></div></div>';
   el.innerHTML = html;
+
+  el.querySelectorAll('.admin-nova-senha').forEach(btn => {
+    btn.addEventListener('click', () => gerarNovaSenha(data.find(u => u.id === btn.dataset.userId), btn));
+  });
 
   el.querySelectorAll('.admin-papel-select').forEach(sel => {
     sel.addEventListener('change', async (e) => {
@@ -9495,7 +9519,54 @@ async function renderAdministracao(){
   });
 }
 
-/* Bloqueia o painel até a pessoa trocar a senha padrão (conta criada pelo admin). */
+/* Gera uma senha temporária para outra conta (Edge Function redefinir-senha). */
+async function gerarNovaSenha(usuario, btn){
+  if (!usuario) return;
+  if (!confirm('Gerar uma nova senha para ' + usuario.email + '?\n\nA senha atual deixa de funcionar.')) return;
+  btn.disabled = true; btn.textContent = 'Gerando…';
+  try {
+    const { data: resp, error: invokeErr } = await supabaseClient.functions.invoke('redefinir-senha', {
+      body: { user_id: usuario.id }
+    });
+    if (invokeErr){
+      // a mensagem útil vem no corpo da resposta, não no erro genérico do cliente
+      const corpo = invokeErr.context && invokeErr.context.json ? await invokeErr.context.json().catch(() => null) : null;
+      throw new Error((corpo && corpo.error) || invokeErr.message);
+    }
+    if (resp && resp.error) throw new Error(resp.error);
+    registrarAuditoria('redefinir_senha_usuario', { usuario_id: usuario.id, email: usuario.email });
+    mostrarNovaSenha(usuario.email, resp);
+  } catch (err) {
+    console.error(err);
+    showToast('Erro ao gerar senha: ' + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Gerar nova senha';
+  }
+}
+
+function mostrarNovaSenha(email, resp){
+  const fundo = document.getElementById('novaSenhaBackdrop');
+  const campo = document.getElementById('novaSenhaValor');
+  const copiar = document.getElementById('btnCopiarNovaSenha');
+  document.getElementById('novaSenhaPara').textContent = 'Para ' + email + '. Anote ou copie agora: ela não aparece de novo.';
+  campo.value = resp.senha;
+  const avisos = ['A pessoa escolhe uma senha própria no próximo acesso.'];
+  if (resp.usa_escala) avisos.push('Esse login também é o da Escala.');
+  if (!resp.ativo_no_giga) avisos.push('Essa conta está desativada no painel GIGA+.');
+  document.getElementById('novaSenhaAviso').textContent = avisos.join(' ');
+  copiar.textContent = 'Copiar senha';
+  copiar.onclick = async () => {
+    try { await navigator.clipboard.writeText(campo.value); copiar.textContent = 'Copiada!'; }
+    catch (e) { campo.select(); showToast('Selecione a senha e use Ctrl+C'); }
+  };
+  document.getElementById('btnFecharNovaSenha').onclick = () => {
+    campo.value = '';
+    fundo.classList.remove('open');
+  };
+  fundo.classList.add('open');
+}
+
+/* Bloqueia o painel até a pessoa trocar a senha temporária (conta criada ou redefinida pelo admin). */
 function verificarTrocaSenhaObrigatoria(){
   if (!CURRENT_PERFIL || !CURRENT_PERFIL.deve_trocar_senha) return;
   document.getElementById('trocarSenhaBackdrop').classList.add('open');
@@ -9520,7 +9591,7 @@ function verificarTrocaSenhaObrigatoria(){
       alert('Erro ao trocar a senha: ' + (err.message || err));
       btn.disabled = false; btn.textContent = 'Salvar e continuar';
     }
-  }, { once: true });
+  });
 }
 
 /* ============================= INIT ============================= */
