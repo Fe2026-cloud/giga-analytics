@@ -1,0 +1,8 @@
+{
+  "name": "Minha escala GIGA+",
+  "short_name": "Minha escala",
+  "display": "standalone",
+  "background_color": "#05070d",
+  "theme_color": "#1B3A8F",
+  "icons": [{ "src": "icone.png", "sizes": "512x512", "type": "image/png" }]
+}

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>Minha escala · GIGA+</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icone.png">
 <script src="config.js"></script>
 <script>/* tema: segue o celular até a pessoa escolher no botão */
 (function(){var t;try{t=localStorage.getItem('esc_ver_tema')}catch(e){}
@@ -90,6 +92,31 @@ function plantonista(d){
   return {nome:L[(((W-51)%L.length)+L.length)%L.length],W,de:seg,ate:addD(seg,6)};
 }
 const tel=(n,t)=>t?`<a href="tel:${esc(t.replace(/[^\d+]/g,''))}">${esc(t)}</a>`:'';
+/* avisos de mudança de escala. Em teste: o botão só aparece com &avisos=1 no link (ou depois de ativado). */
+const rpc=(f,b)=>fetch(CFG.url+'/rest/v1/rpc/'+f,{method:'POST',headers:{'apikey':CFG.chave,'Authorization':'Bearer '+CFG.chave,'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>{if(!r.ok)throw new Error('http '+r.status);return r.json()});
+const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function assinar(){
+  const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+  const chave=await rpc('esc_push_chave');if(!chave)throw new Error('sem chave');
+  const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(chave)});
+  if(!await rpc('esc_push_assinar',{p_token:token,p_endpoint:sub.endpoint,p_p256dh:b64(sub.getKey('p256dh')),p_auth:b64(sub.getKey('auth'))}))throw new Error('recusado');
+}
+async function avisos(){
+  const el=$('#avisos');if(!el)return;
+  const teste=new URLSearchParams(location.search).get('avisos')==='1';
+  const ok='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  const card=(t,botao)=>{el.innerHTML=`<div class="card"><div class="sub">${t}</div>${botao?'<button type="button" class="tema" id="ativar" style="margin-top:10px">🔔 Ativar avisos</button>':''}</div>`};
+  if(!ok){if(teste)card(/iphone|ipad/i.test(navigator.userAgent)?'Para receber avisos no iPhone: toque em Compartilhar, depois em "Adicionar à Tela de Início" e abra pelo ícone.':'Este navegador não recebe avisos. Abra o link no Chrome.');return}
+  if(Notification.permission==='denied'){if(teste)card('Os avisos estão bloqueados nas configurações do navegador.');return}
+  if(Notification.permission==='granted'){try{const r=await navigator.serviceWorker.getRegistration();if(r&&await r.pushManager.getSubscription()){await assinar();card('🔔 Avisos ativados: você será avisado quando sua escala mudar.');return}}catch(e){}}
+  if(!teste)return;
+  card('Receba um aviso no celular quando sua escala mudar.',true);
+  $('#ativar').onclick=async()=>{
+    try{if(await Notification.requestPermission()!=='granted')return avisos();await assinar();card('🔔 Avisos ativados: você será avisado quando sua escala mudar.')}
+    catch(e){card('Não foi possível ativar agora. Tente de novo.',true);$('#ativar').onclick=()=>location.reload()}
+  };
+}
 function rotuloTema(){return document.documentElement.dataset.tema==='escuro'?'☀️ Modo claro':'🌙 Modo escuro'}
 function desenha(){
   const hoje=new Date(),hs=iso(hoje),ini=D.inicio?parse(D.inicio):null,antes=ini&&hoje<ini;
@@ -114,8 +141,10 @@ function desenha(){
   // contatos
   const cs=[['GA',D.ga,D.tel_ga],['GO',D.go,D.tel_go],['GG',D.gg,D.tel_gg]].filter(x=>x[1]);
   if(cs.length)h+=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Contatos</div>${cs.map(x=>`<div><span>${esc(x[1])}<small>${x[0]}</small></span><span>${tel(x[1],x[2])}</span></div>`).join('')}</div>`;
+  h+=`<div id="avisos"></div>`;
   h+=`<div class="sub" style="text-align:center">Esta página mostra somente a sua escala.</div>`;
   $('#app').innerHTML=h;
+  avisos();
   $('#tema').onclick=()=>{const el=document.documentElement,n=el.dataset.tema==='escuro'?'claro':'escuro';el.dataset.tema=n;try{localStorage.setItem('esc_ver_tema',n)}catch(e){}$('#tema').textContent=rotuloTema()};
   $('#ant').onclick=()=>{view.m--;if(view.m<0){view.m=11;view.y--}desenha()};
   $('#prx').onclick=()=>{view.m++;if(view.m>11){view.m=0;view.y++}desenha()};
