@@ -151,6 +151,7 @@ td.c[data-t=T1]{background:var(--T1-bg);color:var(--T1-fg)}
 td.c[data-t=T2]{background:var(--T2-bg);color:var(--T2-fg)}
 td.c[data-t=F]{background:var(--F-bg);color:var(--F-fg);font-weight:500}
 td.c[data-t=FE]{background:var(--FE-bg);color:var(--FE-fg)}
+td.c[data-t=BH]{background:#FFD97A;color:#4A3200}
 td.c[data-t=AF]{background:var(--AF-bg);color:var(--AF-fg)}
 td.c[data-t].hasSA{background:var(--SA-bg);color:var(--SA-fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--SA-fg) 35%,transparent)}
 td.c.hasSA .sa{background:var(--SA-fg);color:var(--SA-bg)}
@@ -521,7 +522,7 @@ td.c.whoje:not(.tdy):not(.wsel){background-image:linear-gradient(color-mix(in sr
   <p class="hint">Marca de uma vez todos os dias do período para o colaborador. Mostra antes os alertas de cobertura que isso causa. Dá para desfazer.</p>
   <div class="two">
     <label>Colaborador<select id="lvP"></select></label>
-    <label>Tipo<select id="lvT"><option value="FE">Férias</option><option value="AF">Afastamento</option><option value="F">Folga</option></select></label>
+    <label>Tipo<select id="lvT"><option value="FE">Férias</option><option value="AF">Afastamento</option><option value="F">Folga</option><option value="BH">Banco de horas</option></select></label>
   </div>
   <div class="two">
     <label>De<input type="date" id="lvFrom"></label>
@@ -663,7 +664,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const norm=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const WD=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const OFF={F:'Folga',FE:'Férias',AF:'Afastado'};
+const OFF={F:'Folga',BH:'Banco de horas',FE:'Férias',AF:'Afastado'};
 const NAVKEY='escala-nav';
 /* ---------- feriados: nacionais, SP (estadual), pontos facultativos e municipais (cadastrados em Regras) ---------- */
 const FERKEY='escala-feriados';
@@ -824,7 +825,7 @@ function aplicarDomingoSA(){
       const c=cel(p,dom);
       if(!c.sa||!(trab(c)||c.t==='F'))return;
       if(trab(c))grava(p,dom,{t:'F',sa:true});
-      if(dias.some(x=>{const t=cel(p,x).t;return t==='FE'||t==='AF'}))return;
+      if(dias.some(x=>{const t=cel(p,x).t;return t==='FE'||t==='AF'||t==='BH'}))return;
       const time=ativos().filter(q=>(q.grupo||'')===(p.grupo||'')),cfg=(st.grupos||{})[p.grupo||'']||st;
       const folgas=x=>time.filter(q=>cel(q,x).t==='F').length;
       let extra=dias.filter(x=>cel(p,x).t==='F').length-1;
@@ -852,7 +853,7 @@ function aplicarRodizioField(desde,soGrupo){
   if(!ehField()||!S.gen.length)return;
   const st=S.settings,id1=sid(0),id2=sid(1),max=st.maxConsec||5;
   const cel=(p,ds)=>S.grid[p.id+'|'+ds]||{t:'F'};
-  const trab=c=>c.t===id1||c.t===id2,ausente=c=>c.t==='FE'||c.t==='AF';
+  const trab=c=>c.t===id1||c.t===id2,ausente=c=>c.t==='FE'||c.t==='AF'||c.t==='BH';
   const grupos=[...new Set(ativos().map(p=>p.grupo||''))].filter(g=>soGrupo==null||g===soGrupo);
   const ini=desde&&desde>INICIO_S?iso(monday(parse(desde))):iso(monday(INICIO_D));
   grupos.forEach(g=>{
@@ -1756,7 +1757,7 @@ function validate(from,to,only){
     const sa5G=cfgG?!!(cfgG.sa5||cfgG.rodizio):!!st.sa5;
     for(let w=addD(from,-((from.getDay()+6)%7));w<=to&&!sa5G;w=addD(w,7)){
       let work=0,leave=0;const cells=[];
-      for(let i=0;i<7;i++){const ds=iso(addD(w,i)),c=cellI(p,ds);if(isWork(c))work++;else if(c.t==='FE'||c.t==='AF')leave++;if(ds>=fromS&&ds<=toS)cells.push(ds)}
+      for(let i=0;i<7;i++){const ds=iso(addD(w,i)),c=cellI(p,ds);if(isWork(c))work++;else if(c.t==='FE'||c.t==='AF'||c.t==='BH')leave++;if(ds>=fromS&&ds<=toS)cells.push(ds)}
       if(leave||work===5||!cells.length||iso(w)<INICIO_S)continue;
       const rng=`${br(iso(w))}–${br(iso(addD(w,6)))}`;
       if(work>5)add(p,clamp(iso(w)),'sem','err',`${work} dias de trabalho na semana ${rng} (5x2 = 5)`,cells);
@@ -1834,7 +1835,7 @@ function validate(from,to,only){
       if(!GR&&info.bad1)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id1)} com ${info.t1} (mín. ${m1}) em ${br(ds)}`});
       if(!GR&&info.bad2)out.issues.push({pid:null,ds,type:'cobT',sev:'err',msg:`${shName(id2)} com ${info.t2} (mín. ${m2}) em ${br(ds)}`});
       if(ehField()&&(wd===0||wd===6)){
-        [...new Set(ativos().map(p=>p.grupo||''))].forEach(g=>{const time=ativos().filter(p=>(p.grupo||'')===g),disp=time.filter(p=>!['FE','AF'].includes(cellI(p,ds).t)),n=disp.filter(p=>isWork(cellI(p,ds))).length,q=wd===0?cotaDom(disp.length,g):cotaSab(disp.length);
+        [...new Set(ativos().map(p=>p.grupo||''))].forEach(g=>{const time=ativos().filter(p=>(p.grupo||'')===g),disp=time.filter(p=>!['FE','AF','BH'].includes(cellI(p,ds).t)),n=disp.filter(p=>isWork(cellI(p,ds))).length,q=wd===0?cotaDom(disp.length,g):cotaSab(disp.length);
           if(wd===0?n>q:n!==q)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`${g||B.nome}: ${wd===0?'domingo':'sábado'} ${br(ds)} com ${n} trabalhando (${wd===0?'máx. ':''}${q})`})});
       }
       if(!GR&&wd===0&&!ehField()){const need=reqDomOff();if(info.offF<need)out.issues.push({pid:null,ds,type:'dom',sev:'err',msg:`Domingo ${br(ds)} com ${info.offF} folgas (mín. ${need})`})}
@@ -2018,6 +2019,7 @@ function renderLegend(){
   $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${abert(s.id)?'Abert.':s.id}</i>${esc(s.nome)}${abert(s.id)?'':' '+s.ini+'–'+hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
    `<span><i class="sw" style="background:var(--F-bg);color:var(--F-fg)">F</i>Folga</span>`+
    `<span><i class="sw" style="background:var(--feriado);color:#fff;font-size:9px">★</i>Feriado (claro = ponto facultativo)</span>`+
+   `<span><i class="sw" style="background:#FFD97A;color:#4A3200">BH</i>Banco de horas</span>`+
    `<span><i class="sw" style="background:var(--FE-bg);color:var(--FE-fg)">FE</i>Férias</span>`+
    `<span><i class="sw" style="background:var(--AF-bg);color:var(--AF-fg)">AF</i>Afastado</span>`+
    `<span><i class="sw" style="background:var(--SA-bg);color:var(--SA-fg);font-size:9px">SA</i>Sobreaviso ${esc(st.saJanela)} (faz o ${esc((shiftOf(st.saShift)||{nome:st.saShift}).nome)})</span>`+
