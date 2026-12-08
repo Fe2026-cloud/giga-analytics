@@ -33,10 +33,12 @@ document.documentElement.dataset.tema=t||(window.matchMedia&&matchMedia('(prefer
   .mes b{font-size:16px}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal .h{font-size:11px;color:var(--text2);text-align:center;padding-bottom:2px}
   .cal .c{aspect-ratio:1/1.05;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:700;position:relative}
   .cal .c i{font-style:normal;font-size:10px;font-weight:600;opacity:.85}.cal .c.vz{background:transparent}.cal .c.hj{outline:2px solid var(--ice)}.cal .c .n{position:absolute;top:2px;left:4px;font-size:9px;font-weight:600;opacity:.8}
-  .leg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:11px}.cont a{color:var(--ice);text-decoration:none;font-weight:600}.cont div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px}
+  .leg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:11px}.cont a{color:var(--ice);text-decoration:none;font-weight:600;white-space:nowrap}.cont div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px}
   .cont div:last-child{border:0}.cont small{display:block;color:var(--text2);font-size:11px}
   .plant{font-size:14px}.plant b{color:var(--ice)}
   .erro{text-align:center;padding:60px 10px;color:var(--text2)}.erro h1{color:var(--text)}
+/* assinatura discreta de autoria */
+body::after{content:'Desenvolvido por Fellipe Gomes Andrade';display:block;text-align:center;padding:0 16px 24px;margin-top:-22px;font-size:11px;letter-spacing:.04em;color:var(--text2);opacity:.65}
 </style>
 </head>
 <body>
@@ -116,6 +118,13 @@ async function avisos(){
     catch(e){card('Não foi possível ativar agora. Tente de novo.',true);$('#ativar').onclick=()=>location.reload()}
   };
 }
+let PLANTAO=null;
+async function plantoes(){
+  try{if(!PLANTAO)PLANTAO=await rpc('esc_plantao',{p_token:token})}catch(e){return}
+  const el=$('#plantoes');if(!el||!PLANTAO||!PLANTAO.lista.length)return;
+  const s=PLANTAO.semana;
+  el.innerHTML=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Plantonistas da semana de ${s.slice(8)}/${s.slice(5,7)}</div>${PLANTAO.lista.map(x=>`<div><span>${esc(x.nome)}<small>${esc(x.rot)}</small></span><span>${tel(x.nome,x.tel)}</span></div>`).join('')}</div>`;
+}
 function rotuloTema(){return document.documentElement.dataset.tema==='escuro'?'☀️ Modo claro':'🌙 Modo escuro'}
 function desenha(){
   const hoje=new Date(),hs=iso(hoje),ini=D.inicio?parse(D.inicio):null,antes=ini&&hoje<ini;
@@ -141,9 +150,11 @@ function desenha(){
   // contatos
   const cs=[['GA',D.ga,D.tel_ga],['GO',D.go,D.tel_go],['GG',D.gg,D.tel_gg]].filter(x=>x[1]);
   if(cs.length)h+=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Contatos</div>${cs.map(x=>`<div><span>${esc(x[1])}<small>${x[0]}</small></span><span>${tel(x[1],x[2])}</span></div>`).join('')}</div>`;
+  h+=`<div id="plantoes"></div>`;
   h+=`<div class="sub" style="text-align:center">Esta página mostra somente a sua escala.</div>`;
   $('#app').innerHTML=h;
   avisos();
+  plantoes();
   $('#tema').onclick=()=>{const el=document.documentElement,n=el.dataset.tema==='escuro'?'claro':'escuro';el.dataset.tema=n;try{localStorage.setItem('esc_ver_tema',n)}catch(e){}$('#tema').textContent=rotuloTema()};
   $('#ant').onclick=()=>{view.m--;if(view.m<0){view.m=11;view.y--}desenha()};
   $('#prx').onclick=()=>{view.m++;if(view.m>11){view.m=0;view.y++}desenha()};

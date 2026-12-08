@@ -27,6 +27,8 @@ document.documentElement.dataset.tema=t||(window.matchMedia&&matchMedia('(prefer
   .sem{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--text2)}.sem span.d{display:flex;flex-direction:column;align-items:center;gap:2px}
   .nome{cursor:pointer;font-weight:600}.aviso{text-align:center;color:var(--text2);padding:40px 10px}
   @media (max-width:640px){.lin{grid-template-columns:minmax(0,1fr) auto}.lin>div:nth-child(2){grid-row:2;grid-column:1/-1}}
+/* assinatura discreta de autoria */
+body::after{content:'Desenvolvido por Fellipe Gomes Andrade';display:block;text-align:center;padding:0 16px 24px;margin-top:-22px;font-size:11px;letter-spacing:.04em;color:var(--text2);opacity:.65}
 </style>
 </head>
 <body>
