@@ -870,7 +870,8 @@ function aplicarRodizioField(desde,soGrupo){
       const sabAnt=iso(addD(seg,-2)),domAnt=iso(addD(seg,-1));
       // domingo: quem menos trabalhou em domingos e não trabalhou no último
       const nDom=time.filter(p=>pode(p,6)).length;
-      const folgaEm=(p,i)=>!!(p.fixOff&&p.fixOff.includes(i));   /* folga fixa da pessoa (0=seg … 5=sáb, 6=dom) */
+      const ehFer=i=>{const f=feriadosDoAno(+dias[i].slice(0,4))[dias[i]];return !!f&&f.tipo!=='facultativo'};
+      const folgaEm=(p,i)=>!!((p.fixOff&&p.fixOff.includes(i))||(p.semFeriado&&ehFer(i)));   /* folga fixa da pessoa (0=seg … 5=sáb, 6=dom) e feriados, se não trabalha neles */
       const vaiDom=new Set(time.filter(p=>pode(p,6)&&!fixo(p)&&!folgaEm(p,6)).sort((a,b)=>(ult[a.id]===domAnt)-(ult[b.id]===domAnt)||dom[a.id]-dom[b.id]||antes[a.id]-antes[b.id]||a.id-b.id).slice(0,cotaDom(nDom,g)).map(p=>p.id));
       // sábado: entra primeiro quem precisa (trabalhou no último domingo), depois quem menos trabalhou em sábados
       const nSab=time.filter(p=>pode(p,5)).length;
@@ -887,6 +888,7 @@ function aplicarRodizioField(desde,soGrupo){
         let op=[];for(let k=alvo;k<=3&&!op.length;k++)op=combos(k).filter(serve);
         if(fixo(p)&&livres.includes(0)){const f=op.filter(o=>o.includes(0));if(f.length)op=f}
         if(p.fixOff&&p.fixOff.some(i=>i<5)){const f=op.filter(o=>o.some(i=>folgaEm(p,i)));if(f.length)op=f}
+        if(p.semFeriado){const h=livres.filter(ehFer);if(h.length){let f=[];for(let k=Math.max(alvo,h.length);k<=3&&!f.length;k++)f=combos(k).filter(o=>serve(o)&&h.every(i=>o.includes(i)));if(f.length)op=f}}
         const custo=o=>o.reduce((a,i)=>a+carga[i],0)*10+(o.length===2&&Math.abs(o[0]-o[1])===1?1:0);
         const esc2=op.sort((a,b)=>custo(a)-custo(b))[0]||[];
         esc2.forEach(i=>carga[i]++);plano[p.id]={offs:esc2,fds};
