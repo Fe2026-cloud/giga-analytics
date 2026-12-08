@@ -92,7 +92,7 @@ function plantonista(d){
   return {nome:L[(((W-51)%L.length)+L.length)%L.length],W,de:seg,ate:addD(seg,6)};
 }
 const tel=(n,t)=>t?`<a href="tel:${esc(t.replace(/[^\d+]/g,''))}">${esc(t)}</a>`:'';
-/* avisos de mudança de escala. Em teste: o botão só aparece com &avisos=1 no link (ou depois de ativado). */
+/* avisos de mudança de escala. O botão aparece para todos os links. */
 const rpc=(f,b)=>fetch(CFG.url+'/rest/v1/rpc/'+f,{method:'POST',headers:{'apikey':CFG.chave,'Authorization':'Bearer '+CFG.chave,'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>{if(!r.ok)throw new Error('http '+r.status);return r.json()});
 const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -104,13 +104,12 @@ async function assinar(){
 }
 async function avisos(){
   const el=$('#avisos');if(!el)return;
-  const teste=new URLSearchParams(location.search).get('avisos')==='1';
+  
   const ok='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
   const card=(t,botao)=>{el.innerHTML=`<div class="card"><div class="sub">${t}</div>${botao?'<button type="button" class="tema" id="ativar" style="margin-top:10px">🔔 Ativar avisos</button>':''}</div>`};
-  if(!ok){if(teste)card(/iphone|ipad/i.test(navigator.userAgent)?'Para receber avisos no iPhone: toque em Compartilhar, depois em "Adicionar à Tela de Início" e abra pelo ícone.':'Este navegador não recebe avisos. Abra o link no Chrome.');return}
-  if(Notification.permission==='denied'){if(teste)card('Os avisos estão bloqueados nas configurações do navegador.');return}
+  if(!ok){card(/iphone|ipad/i.test(navigator.userAgent)?'Para receber avisos no iPhone: toque em Compartilhar, depois em "Adicionar à Tela de Início" e abra pelo ícone.':'Este navegador não recebe avisos. Abra o link no Chrome.');return}
+  if(Notification.permission==='denied'){card('Os avisos estão bloqueados nas configurações do navegador.');return}
   if(Notification.permission==='granted'){try{const r=await navigator.serviceWorker.getRegistration();if(r&&await r.pushManager.getSubscription()){await assinar();card('🔔 Avisos ativados: você será avisado quando sua escala mudar.');return}}catch(e){}}
-  if(!teste)return;
   card('Receba um aviso no celular quando sua escala mudar.',true);
   $('#ativar').onclick=async()=>{
     try{if(await Notification.requestPermission()!=='granted')return avisos();await assinar();card('🔔 Avisos ativados: você será avisado quando sua escala mudar.')}
