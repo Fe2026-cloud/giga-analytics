@@ -126,6 +126,7 @@ function desenha(){
   if(c0){h+=`<div class="big">${c0.trab?(c0.sa?'Sobreaviso':c0.rot):c0.rot}</div><div class="hr">${c0.trab?(c0.hr+(c0.sa?' · sobreaviso 19:24–23:59 e 00:01–06:00':'')):''}</div>`}else h+=`<div class="big">—</div>`;
   const pl=plantonista(ref);if(pl)h+=`<div class="hr" style="margin-top:8px">Plantonista da semana (W${pl.W}): <b>${esc(pl.nome)}</b></div>`;
   h+=`</div>`;
+  h+=`<div id="avisos"></div>`;
   // próximos 7 dias
   h+=`<div class="card"><div class="sub" style="margin-bottom:8px">Próximos 7 dias</div><div class="sem">`;
   for(let i=0;i<7;i++){const d=addD(ref,i),ds=iso(d),c=celula(ds);
@@ -141,7 +142,6 @@ function desenha(){
   // contatos
   const cs=[['GA',D.ga,D.tel_ga],['GO',D.go,D.tel_go],['GG',D.gg,D.tel_gg]].filter(x=>x[1]);
   if(cs.length)h+=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Contatos</div>${cs.map(x=>`<div><span>${esc(x[1])}<small>${x[0]}</small></span><span>${tel(x[1],x[2])}</span></div>`).join('')}</div>`;
-  h+=`<div id="avisos"></div>`;
   h+=`<div class="sub" style="text-align:center">Esta página mostra somente a sua escala.</div>`;
   $('#app').innerHTML=h;
   avisos();
