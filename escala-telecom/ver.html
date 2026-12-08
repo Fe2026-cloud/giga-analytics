@@ -6,10 +6,15 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Minha escala · GIGA+</title>
 <script src="config.js"></script>
+<script>/* tema: segue o celular até a pessoa escolher no botão */
+(function(){var t;try{t=localStorage.getItem('esc_ver_tema')}catch(e){}
+document.documentElement.dataset.tema=t||(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'claro':'escuro')})();</script>
 <style>
   :root{--bg:#05070d;--surface:#0e1426;--surface2:#151c33;--border:#222c4a;--text:#eef2ff;--text2:#9fb0d6;--navy:#1B3A8F;--ice:#A9C1FF;
     --t1:#7DB7FF;--t1fg:#04132e;--t2:#16296B;--t2fg:#fff;--sa:#E4E8EE;--safg:#0b1530;--f:#1a2133;--ffg:#8fa0c8;--fe:#17694a;--fefg:#d9ffe9;--hoje:#1B3A8F}
-  @media (prefers-color-scheme:light){:root{--bg:#f3f5fb;--surface:#fff;--surface2:#eef2fa;--border:#d6ddf0;--text:#0b1530;--text2:#4a5a82;--sa:#334155;--safg:#fff;--f:#e3e8f5;--ffg:#4a5a82}}
+  :root{color-scheme:dark}
+  :root[data-tema="claro"]{color-scheme:light;--bg:#f3f5fb;--surface:#fff;--surface2:#eef2fa;--border:#d6ddf0;--text:#0b1530;--text2:#4a5a82;--sa:#334155;--safg:#fff;--f:#e3e8f5;--ffg:#4a5a82}
+  .tema{background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 14px;font:600 13px inherit;font-family:inherit;cursor:pointer}
   *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
   main{max-width:560px;margin:0 auto;padding:16px 16px 40px}
   .top{display:flex;align-items:center;justify-content:space-between;margin:4px 0 16px}.logo{font-weight:800;font-size:22px;letter-spacing:.02em}.logo b{color:var(--ice)}
@@ -85,10 +90,11 @@ function plantonista(d){
   return {nome:L[(((W-51)%L.length)+L.length)%L.length],W,de:seg,ate:addD(seg,6)};
 }
 const tel=(n,t)=>t?`<a href="tel:${esc(t.replace(/[^\d+]/g,''))}">${esc(t)}</a>`:'';
+function rotuloTema(){return document.documentElement.dataset.tema==='escuro'?'☀️ Modo claro':'🌙 Modo escuro'}
 function desenha(){
   const hoje=new Date(),hs=iso(hoje),ini=D.inicio?parse(D.inicio):null,antes=ini&&hoje<ini;
   const ref=antes?ini:hoje,rs=iso(ref),c0=celula(rs);
-  let h=`<div class="top"><div class="logo">GIGA<b>+</b></div><div class="sub">Minha escala</div></div><h1>${esc(D.nome)}</h1><div class="area">${esc(D.area||'')}${D.grupo?' · '+esc(D.grupo):''}</div>`;
+  let h=`<div class="top"><div class="logo">GIGA<b>+</b></div><button type="button" class="tema" id="tema">${rotuloTema()}</button></div><h1>${esc(D.nome)}</h1><div class="area">${esc(D.area||'')}${D.grupo?' · '+esc(D.grupo):''}</div>`;
   h+=`<div class="card hoje"><div class="lbl">${antes?'A escala começa em '+rs.slice(8)+'/'+rs.slice(5,7):'Hoje · '+WDL[hoje.getDay()]+', '+pad(hoje.getDate())+'/'+pad(hoje.getMonth()+1)}</div>`;
   if(c0){h+=`<div class="big">${c0.trab?(c0.sa?'Sobreaviso':c0.rot):c0.rot}</div><div class="hr">${c0.trab?(c0.hr+(c0.sa?' · sobreaviso 19:24–23:59 e 00:01–06:00':'')):''}</div>`}else h+=`<div class="big">—</div>`;
   const pl=plantonista(ref);if(pl)h+=`<div class="hr" style="margin-top:8px">Plantonista da semana (W${pl.W}): <b>${esc(pl.nome)}</b></div>`;
@@ -110,6 +116,7 @@ function desenha(){
   if(cs.length)h+=`<div class="card cont"><div class="sub" style="margin-bottom:6px">Contatos</div>${cs.map(x=>`<div><span>${esc(x[1])}<small>${x[0]}</small></span><span>${tel(x[1],x[2])}</span></div>`).join('')}</div>`;
   h+=`<div class="sub" style="text-align:center">Esta página mostra somente a sua escala.</div>`;
   $('#app').innerHTML=h;
+  $('#tema').onclick=()=>{const el=document.documentElement,n=el.dataset.tema==='escuro'?'claro':'escuro';el.dataset.tema=n;try{localStorage.setItem('esc_ver_tema',n)}catch(e){}$('#tema').textContent=rotuloTema()};
   $('#ant').onclick=()=>{view.m--;if(view.m<0){view.m=11;view.y--}desenha()};
   $('#prx').onclick=()=>{view.m++;if(view.m>11){view.m=0;view.y++}desenha()};
 }
