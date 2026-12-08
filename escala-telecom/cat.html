@@ -18,7 +18,8 @@ document.documentElement.dataset.tema=t||(window.matchMedia&&matchMedia('(prefer
   button,input,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px}button{cursor:pointer;font-weight:600}
   .barra{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.barra input[type=search]{flex:1;min-width:190px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:12px}
-  .plant{background:#1B3A8F;color:#fff;border-color:#A9C1FF}.plant a{color:#fff}
+  .plant{background:#1B3A8F;color:#fff;border-color:#A9C1FF}.plant a{color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
+  .pl{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:6px 0;border-top:1px solid rgba(255,255,255,.2);font-size:14px}.pl small{display:block;opacity:.75;font-size:12px}
   h2{font-size:14px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}h2 small{color:var(--text2);text-transform:none;letter-spacing:0;margin-left:6px}
   .lin{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) 150px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--border);font-size:14px}
   .lin small{display:block;color:var(--text2);font-size:12px}.lin a{color:var(--link);text-decoration:none;font-weight:600;white-space:nowrap}
@@ -67,10 +68,11 @@ let pedido=0;
 async function carrega(ds){
   if(!token)return aviso('Link incompleto. Peça o link ao seu gestor.');
   const meu=++pedido;
+  const rpc=async(nome,corpo)=>{const r=await fetch(CFG.url+'/rest/v1/rpc/'+nome,{method:'POST',headers:{'apikey':CFG.chave,'Authorization':'Bearer '+CFG.chave,'Content-Type':'application/json'},body:JSON.stringify(corpo)});if(!r.ok)throw new Error('http '+r.status);return r.json()};
   try{
-    const r=await fetch(CFG.url+'/rest/v1/rpc/esc_ver_cat',{method:'POST',headers:{'apikey':CFG.chave,'Authorization':'Bearer '+CFG.chave,'Content-Type':'application/json'},body:JSON.stringify({p_token:token,p_de:ds||null})});
-    if(!r.ok)throw new Error('http '+r.status);
-    const j=await r.json();if(meu!==pedido)return;
+    const j=await rpc('esc_ver_cat',{p_token:token,p_de:ds||null});
+    if(j)j.plantao=await rpc('esc_plantao_cat',{p_token:token,p_de:j.de}).catch(()=>null);
+    if(meu!==pedido)return;
     if(!j)return aviso('Link inválido ou desativado. Peça um novo link ao seu gestor.');
     D=j;
   }catch(e){return aviso('Sem conexão. Tente de novo em instantes.')}
@@ -100,11 +102,6 @@ function linha(b,p,mostraEquipe){
   }
   return h+'</div>';
 }
-function plantonista(){
-  const L=D.plantonistas;if(!Array.isArray(L)||!L.length)return null;
-  const d=parse(dia),seg=addD(d,-((d.getDay()+6)%7)),W=Math.round((seg-new Date(2025,11,29))/(7*864e5))+1;
-  return {nome:L[(((W-51)%L.length)+L.length)%L.length],W};
-}
 function desenha(){
   if(!D)return;
   const q=norm($('#busca').value),fq=$('#quadro').value,sit=$('#sit').value,d=parse(dia);
@@ -113,8 +110,8 @@ function desenha(){
     if(sit==='sa'&&!c.sa)return false;if(sit==='trab'&&!c.trab)return false;if(sit==='off'&&c.trab)return false;
     return !q||norm([p.nome,p.grupo,p.ga,p.go,NOMES[b.id]].join(' ')).includes(q)};
   let h='';
-  const pl=plantonista(),ct=D.contatos||{};
-  if(pl){const k=Object.keys(ct).find(n=>norm(n).replace('everton','ewerton').startsWith(norm(pl.nome)));h+=`<div class="card plant">Plantonista GO da semana (W${pl.W}): <b>${esc(pl.nome)}</b> ${k?tel(ct[k]):''}</div>`}
+  const pl=D.plantao;
+  if(pl&&pl.lista&&pl.lista.length){const s=pl.semana;h+=`<div class="card plant"><h2>Plantonistas da semana de ${s.slice(8)}/${s.slice(5,7)}</h2>${pl.lista.map(x=>`<div class="pl"><div><b>${esc(x.nome)}</b><small>${esc(x.rot)}</small></div><div>${tel(x.tel)||'<small>sem telefone</small>'}</div></div>`).join('')}</div>`}
   const sa=[];D.quadros.forEach(b=>b.pessoas.forEach(p=>{if(cel(b,p.dias[0]).sa&&passa(b,p))sa.push([b,p])}));
   if(sit!=='off'&&sit!=='trab')h+=`<div class="card"><h2>Sobreaviso em ${WD[d.getDay()]}, ${pad(d.getDate())}/${pad(d.getMonth()+1)}<small>${sa.length}</small></h2>${sa.map(x=>linha(x[0],x[1],true)).join('')||'<div class="aviso">Ninguém com os filtros atuais.</div>'}</div>`;
   if(sit!=='sa')D.quadros.forEach(b=>{

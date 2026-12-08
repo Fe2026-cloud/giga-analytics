@@ -474,6 +474,7 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
     <button class="btn ico edit-only" id="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
     <button class="btn edit-only" id="leave" title="Lançar férias, afastamento ou folga em vários dias de uma vez">Lançar período</button>
     <button class="btn edit-only" id="swap">⇄ Trocar colaboradores</button>
+    <button class="btn edit-only" id="trocaGa" title="Passar técnicos de um GA para outro">👥 Trocar GA</button>
     <button class="btn edit-only" id="pessoas" title="Adicionar um colaborador a esta tabela">+ Colaborador</button>
     <button class="btn edit-only" id="remover" title="Remover um colaborador desta tabela">− Colaborador</button>
     <button class="btn" id="alertas">Alertas <span class="chip" id="nAl" style="padding:0 7px">0</span></button>
@@ -516,6 +517,23 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
   </div>
   <div class="prev" id="swPrev"></div>
   <div class="acts"><button class="btn" value="cancel" id="swCancel">Cancelar</button><button class="btn pri" id="swOk" value="ok">Trocar</button></div>
+</form></dialog>
+
+<!-- troca de GA (hierarquia) -->
+<dialog id="dlgGa"><form method="dialog" id="fGaTroca">
+  <h2>Trocar GA</h2>
+  <p class="hint">Muda o gestor dos técnicos desta tabela. O GO acompanha o novo GA. A escala (turnos e folgas) não muda.</p>
+  <label>O que fazer<select id="gaModo"><option value="mover">Mover técnicos para outro GA</option><option value="trocar">Trocar as equipes entre dois GAs</option></select></label>
+  <div id="gaMover">
+    <div id="gaLista" style="max-height:240px;overflow:auto;border:1px solid var(--border,#8884);border-radius:8px;padding:6px 10px;margin:8px 0"></div>
+    <label>Novo GA<select id="gaNovo"></select></label>
+  </div>
+  <div id="gaTrocar" class="two" hidden>
+    <label>GA A<select id="gaA"></select></label>
+    <label>GA B<select id="gaB"></select></label>
+  </div>
+  <div class="prev" id="gaPrev"></div>
+  <div class="acts"><button class="btn" value="cancel" id="gaCancel">Cancelar</button><button class="btn pri" id="gaOk" value="ok">Aplicar</button></div>
 </form></dialog>
 
 <!-- lançar período -->
@@ -2471,6 +2489,59 @@ $('#regionais').addEventListener('click',e=>{
   const r=REGIONAIS.find(x=>x.id===b.dataset.r);if(r&&r!==regionalOf(B))openBoard(r.frentes[0].boards[0]);
 });
 
+
+/* ================= troca de GA (hierarquia) ================= */
+let gaGO={};   // GA -> GO mais comum, olhando todas as tabelas
+function gaMapa(){
+  const cont={};
+  Object.keys(BOARDS).forEach(id=>{
+    if(id==='ge')return;
+    let l=null;
+    if(id===B.id)l=S.people;
+    else{try{const o=JSON.parse(localStorage.getItem(boardKey(id)));if(o&&Array.isArray(o.people))l=o.people}catch(e){}l=l||boardPeople(id)}
+    l.forEach(p=>{if(!p.ga)return;const c=cont[p.ga]=cont[p.ga]||{};if(p.go)c[p.go]=(c[p.go]||0)+1});
+  });
+  const m={};Object.keys(cont).sort((a,b)=>a.localeCompare(b)).forEach(g=>{m[g]=Object.keys(cont[g]).sort((a,b)=>cont[g][b]-cont[g][a])[0]||''});
+  return m;
+}
+function gaMudancas(){   // [[pessoa, novoGA, novoGO]]
+  if($('#gaModo').value==='trocar'){
+    const a=$('#gaA').value,b=$('#gaB').value;if(!a||!b||a===b)return [];
+    const goDe=g=>(S.people.find(p=>p.ga===g&&p.go)||{}).go||gaGO[g]||'';
+    const goA=goDe(a),goB=goDe(b);
+    return S.people.filter(p=>p.ga===a||p.ga===b).map(p=>p.ga===a?[p,b,goB]:[p,a,goA]);
+  }
+  const g=$('#gaNovo').value;if(!g)return [];
+  return [...document.querySelectorAll('#gaLista input:checked')].map(x=>byId.get(+x.value)).filter(p=>p&&p.ga!==g).map(p=>[p,g,gaGO[g]||p.go||'']);
+}
+function gaPreview(){
+  const trocar=$('#gaModo').value==='trocar';
+  $('#gaMover').hidden=trocar;$('#gaTrocar').hidden=!trocar;$('#gaTrocar').style.display=trocar?'':'none';
+  const m=gaMudancas();
+  $('#gaOk').disabled=!m.length;
+  $('#gaPrev').innerHTML=m.length?`<b>${m.length}</b> ${m.length>1?'técnicos mudam':'técnico muda'} de GA:<ul>`+m.slice(0,8).map(([p,g,o])=>`<li>${esc(p.nome)}: ${esc(p.ga||'sem GA')} → <b>${esc(g)}</b>${o&&o!==p.go?' (GO '+esc(o)+')':''}</li>`).join('')+(m.length>8?`<li>…e mais ${m.length-8}</li>`:'')+'</ul>'
+    :(trocar?'Escolha dois GAs diferentes.':'Marque os técnicos e escolha o novo GA.');
+}
+$('#trocaGa').addEventListener('click',()=>{
+  if(B.id==='ge'){toast('Abra uma tabela de técnicos para trocar o GA.');return}
+  gaGO=gaMapa();
+  const por={};S.people.forEach(p=>{(por[p.ga||'']=por[p.ga||'']||[]).push(p)});
+  const daqui=Object.keys(por).filter(Boolean).sort((a,b)=>a.localeCompare(b));
+  $('#gaLista').innerHTML=Object.keys(por).sort((a,b)=>a.localeCompare(b)).map(g=>`<div style="font-weight:700;margin:6px 0 2px">${g?'GA '+esc(g):'Sem GA'}</div>`+por[g].map(p=>`<label class="chk" style="display:flex"><input type="checkbox" value="${p.id}"> ${esc(p.nome)}</label>`).join('')).join('');
+  const op=l=>'<option value="">Escolha…</option>'+l.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  $('#gaNovo').innerHTML=op(Object.keys(gaGO));$('#gaA').innerHTML=op(daqui);$('#gaB').innerHTML=op(daqui);
+  $('#gaModo').value='mover';gaPreview();$('#dlgGa').showModal();
+});
+$('#fGaTroca').addEventListener('change',gaPreview);
+$('#gaCancel').addEventListener('click',()=>$('#dlgGa').close());
+$('#fGaTroca').addEventListener('submit',e=>{
+  if(e.submitter&&e.submitter.value!=='ok')return;
+  const m=gaMudancas();if(!m.length)return;
+  commit();
+  m.forEach(([p,g,o])=>{p.ga=g;p.gestorArea=g;p.go=o});
+  syncFilters();changed();renderNav();
+  toast(`${m.length} ${m.length>1?'técnicos mudaram':'técnico mudou'} de GA.`,true);
+});
 
 /* ================= dados e contatos do colaborador ================= */
 let editPid=null;
