@@ -8433,7 +8433,7 @@ function iniciarRede(){
    Usa as mesmas OS já importadas (CSV de atividades) — só o tipo "Ativação", respeitando o período e o
    filtro regional/empresa do topo. Dois quadros em árvore (clique na linha abre/fecha; clique no número
    lista as OS):
-     • Volumetria:   Regional ▸ Cidade ▸ Bairro, com concluídas / improdutivas / canceladas / em aberto
+     • Volumetria:   Regional ▸ Cidade ▸ Bairro, com concluídas / improdutivas / em aberto / total despachado
      • Improdutivas: Regional ▸ Cidade ▸ Bairro ▸ Motivo  (ou Motivo ▸ Regional ▸ Cidade ▸ Bairro)
    Improdutiva = status "não concluído". Efetividade = concluídas ÷ (concluídas + improdutivas).
    "Regional" segue a convenção do painel: C10/C13/C14 = mão de obra própria; JH e Virtus são grupos à parte. */
@@ -8451,7 +8451,8 @@ const ATV_KIND = {
   conc:  { label:'concluídas',   ok: r => r.status === 'concluído' },
   imp:   { label:'improdutivas', ok: r => r.status === 'não concluído' },
   canc:  { label:'canceladas',   ok: r => r.status === 'cancelado' },
-  aberto:{ label:'em aberto',    ok: r => ATV_ABERTOS.indexOf(r.status) >= 0 }
+  aberto:{ label:'em aberto',    ok: r => ATV_ABERTOS.indexOf(r.status) >= 0 },
+  desp:  { label:'despachadas',  ok: r => r.status === 'concluído' || r.status === 'não concluído' || ATV_ABERTOS.indexOf(r.status) >= 0 }
 };
 
 function atvGrupoRegional(r){ return r.empresa === 'MOP' ? r.regional : r.empresa; }
@@ -8464,6 +8465,7 @@ function atvStats(rows){
     else if (r.status === 'cancelado') s.canc++;
     else if (ATV_ABERTOS.indexOf(r.status) >= 0) s.aberto++;
   });
+  s.desp = s.conc + s.imp + s.aberto;   // total despachado = concluídas + improdutivas + em aberto (fora as canceladas)
   s.efet = (s.conc + s.imp) ? s.conc / (s.conc + s.imp) * 100 : null;
   s.taxa = (s.conc + s.imp) ? s.imp / (s.conc + s.imp) * 100 : null;
   return s;
@@ -8561,8 +8563,8 @@ function atvDesenha(){
     return '<td class="num at-total">' + atvNum(no, 'all', st.total) + atvBarra(st.total, max) + '</td>'
       + '<td class="num at-conc">' + atvNum(no, 'conc', st.conc) + '</td>'
       + '<td class="num at-imp">' + atvNum(no, 'imp', st.imp) + '</td>'
-      + '<td class="num">' + atvNum(no, 'canc', st.canc) + '</td>'
       + '<td class="num">' + atvNum(no, 'aberto', st.aberto) + '</td>'
+      + '<td class="num"><b>' + atvNum(no, 'desp', st.desp) + '</b></td>'
       + '<td class="num"><b>' + atvPct(st.efet) + '</b></td>'
       + '<td class="num muted">' + (geral.total ? (st.total / geral.total * 100).toFixed(1).replace('.', ',') + '%' : '—') + '</td>';
   };
@@ -8571,7 +8573,7 @@ function atvDesenha(){
   if (!atvInicializado){ arvV.forEach(n => atvAbertos.add(n.id)); atvInicializado = true; }
   const visV = atvFiltra(arvV, q);
   document.getElementById('atvVolTabela').innerHTML =
-    '<thead><tr><th>Regional ▸ cidade ▸ bairro</th><th class="num">Total</th><th class="num">Concluídas</th><th class="num">Improdutivas</th><th class="num">Canceladas</th><th class="num">Em aberto</th><th class="num">Efetividade</th><th class="num">% do total</th></tr></thead><tbody>'
+    '<thead><tr><th>Regional ▸ cidade ▸ bairro</th><th class="num">Total</th><th class="num">Concluídas</th><th class="num">Improdutivas</th><th class="num">Em aberto</th><th class="num" title="concluídas + improdutivas + em aberto (não conta as canceladas)">Total despachado</th><th class="num">Efetividade</th><th class="num">% do total</th></tr></thead><tbody>'
     + (visV.length ? atvRenderNos(visV, 0, colsVol, !!q) : '<tr><td colspan="8" class="muted">Nada encontrado para "' + caEsc(atvBusca) + '".</td></tr>')
     + (q ? '' : '<tr class="at-total-geral"><td><b>Total geral</b></td>' + colsVol({ id:'__all__', rows: todas, caminho:['Ativações'], filhos:[] }, todas.length) + '</tr>') + '</tbody>';
   ATV_NOS['__all__'] = { id:'__all__', label:'Ativações', rows: todas, caminho:['Ativações'], filhos:[] };
@@ -8644,7 +8646,7 @@ async function exportarAtivacoes(){
   });
   const vol = [...loc.values()].sort((a, b) => b.rows.length - a.rows.length).map(l => {
     const s = atvStats(l.rows);
-    return { 'Regional': l.reg, 'Cidade': l.cidade, 'Bairro': l.bairro, 'Total': s.total, 'Concluídas': s.conc, 'Improdutivas': s.imp, 'Canceladas': s.canc, 'Em aberto': s.aberto, 'Efetividade %': s.efet === null ? '' : Math.round(s.efet * 10) / 10 };
+    return { 'Regional': l.reg, 'Cidade': l.cidade, 'Bairro': l.bairro, 'Total': s.total, 'Concluídas': s.conc, 'Improdutivas': s.imp, 'Em aberto': s.aberto, 'Total despachado': s.desp, 'Efetividade %': s.efet === null ? '' : Math.round(s.efet * 10) / 10 };
   });
   const mot = new Map();
   ATV_ROWS.filter(r => r.status === 'não concluído').forEach(r => {
