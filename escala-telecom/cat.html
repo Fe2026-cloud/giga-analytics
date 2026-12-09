@@ -24,7 +24,7 @@ document.documentElement.dataset.tema=t||(window.matchMedia&&matchMedia('(prefer
   .lin{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) 150px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--border);font-size:14px}
   .lin small{display:block;color:var(--text2);font-size:12px}.lin a{color:var(--link);text-decoration:none;font-weight:600;white-space:nowrap}
   .chip{display:inline-block;border-radius:8px;padding:2px 9px;font-weight:700;font-size:12px;white-space:nowrap}
-  .T1{background:#7DB7FF;color:#04132e}.T2{background:#16296B;color:#fff}.SA{background:var(--sa);color:var(--safg)}.F{background:var(--f);color:var(--ffg)}.FE{background:#17694a;color:#d9ffe9}.AF{background:#5a2a2a;color:#ffd9d9}.BH{background:#FFD97A;color:#4A3200}
+  .T1{background:#7DB7FF;color:#04132e}.T2{background:#16296B;color:#fff}.SA{background:var(--sa);color:var(--safg)}.F{background:var(--f);color:var(--ffg)}.FE{background:#17694a;color:#d9ffe9}.AF{background:#5a2a2a;color:#ffd9d9}.BH{background:#FFD97A;color:#4A3200}.DO{background:#CDB8FF;color:#2B1466}
   .sem{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--text2)}.sem span.d{display:flex;flex-direction:column;align-items:center;gap:2px}
   .nome{cursor:pointer;font-weight:600}.aviso{text-align:center;color:var(--text2);padding:40px 10px}
   @media (max-width:640px){.lin{grid-template-columns:minmax(0,1fr) auto}.lin>div:nth-child(2){grid-row:2;grid-column:1/-1}}
@@ -39,7 +39,7 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';display:block;text-
     <button id="ant" type="button" aria-label="Dia anterior">‹</button><input type="date" id="dia"><button id="prx" type="button" aria-label="Próximo dia">›</button><button id="hoje" type="button">Hoje</button>
     <input type="search" id="busca" placeholder="Buscar técnico, cidade ou GA…">
     <select id="quadro"><option value="">Todas as equipes</option></select>
-    <select id="sit"><option value="">Todas as situações</option><option value="sa">Sobreaviso</option><option value="trab">Trabalhando</option><option value="off">Fora (folga, BH, férias)</option></select>
+    <select id="sit"><option value="">Todas as situações</option><option value="sa">Sobreaviso</option><option value="trab">Trabalhando</option><option value="off">Fora (folga, BH, day off, férias)</option></select>
   </div>
   <div id="app"><div class="aviso">Carregando…</div></div>
 </main>
@@ -87,7 +87,7 @@ function cel(b,c){
   const [t,sa]=c,tu=(b.turnos||[]).find(x=>x.id===t);
   if(tu){const abert=b.id==='ge'&&t==='T2';return {cls:sa?'SA':t,txt:(sa?'SA · ':'')+(abert?'Abert.':t),hr:abert?'':`${tu.ini}–${hm(min(tu.ini)+min(b.jornada)+min(b.intervalo))}`,trab:true,sa}}
   if(t==='F'&&sa)return {cls:'SA',txt:b.id==='ge'?'Folga · AC':'Folga · SA',hr:'pode ser acionado',trab:false,sa:true};
-  return {cls:t,txt:{F:'Folga',BH:'Banco de horas',FE:'Férias',AF:'Afastado'}[t]||t,hr:'',trab:false,sa:false};
+  return {cls:t,txt:{F:'Folga',BH:'Banco de horas',DO:'Day OFF',FE:'Férias',AF:'Afastado'}[t]||t,hr:'',trab:false,sa:false};
 }
 function tel(t){
   if(!t)return '';const d=t.replace(/\D/g,'').replace(/^55(?=\d{11})/,'');
