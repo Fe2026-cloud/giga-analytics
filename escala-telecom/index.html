@@ -487,6 +487,7 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
   <div class="row">
     <input type="search" id="q" placeholder="Buscar colaborador…" aria-label="Buscar colaborador">
     <select id="fCluster" aria-label="Filtrar por cluster"></select>
+    <select id="fGo" aria-label="Filtrar por GO"></select>
     <select id="fGa" aria-label="Filtrar por GA"></select>
     <select id="fDia" aria-label="Filtrar por dia"></select>
     <label class="chk"><input type="checkbox" id="fAl"> Só com alertas</label>
@@ -728,7 +729,7 @@ let B=BOARDS.gj;             // tabela aberta
 let byId=new Map();
 const now=new Date();
 let view={y:parse(refS()).getFullYear(),m:parse(refS()).getMonth()};
-let filters={q:'',ga:'',grupo:'',semana:'',dia:0,onlyIssues:false};
+let filters={q:'',go:'',ga:'',grupo:'',semana:'',dia:0,onlyIssues:false};
 let hist=[],fut=[];
 let CC=new Map();
 let V=null;
@@ -1905,6 +1906,7 @@ function visiblePeople(){
   // dentro de cada cidade, quem faz sobreaviso em equipe fica junto: equipe 1 (um embaixo do outro), depois equipe 2, depois os demais
   const ordEq=p=>{const cfg=(S.settings.grupos||{})[p.grupo||''];if(cfg&&cfg.saOrdem){const k=cfg.saOrdem.indexOf(p.nome);return k<0?100:k}const eq=cfg&&(cfg.rodizio?cfg.rodizio.equipes:cfg.equipes);if(!eq)return 0;const i=eq.findIndex(l=>l.includes(p.nome));return i<0?eq.length*10:i*10+eq[i].indexOf(p.nome)};
   return S.people.slice().sort((a,b)=>(a.grupo||a.ga||'').localeCompare(b.grupo||b.ga||'')||ordEq(a)-ordEq(b)).filter(p=>{
+    if(filters.go&&p.go!==filters.go)return false;
     if(filters.ga&&p.ga!==filters.ga)return false;
     if(filters.grupo&&(p.grupo||'')!==filters.grupo)return false;
     if(q&&!norm(p.nome).includes(q))return false;
@@ -2396,7 +2398,11 @@ $('#drBody').addEventListener('click',e=>{const b=e.target.closest('.it');if(b)g
 
 /* ================= barra superior ================= */
 function syncFilters(){
-  const gas=[...new Set(S.people.map(p=>p.ga).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const gas=[...new Set(S.people.filter(p=>!filters.go||p.go===filters.go).map(p=>p.ga).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const gos=[...new Set(S.people.map(p=>p.go).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  if(filters.go&&!gos.includes(filters.go))filters.go='';
+  $('#fGo').innerHTML=`<option value="">Todos os GOs</option>`+gos.map(g=>`<option value="${esc(g)}"${g===filters.go?' selected':''}>GO ${esc(g)}</option>`).join('');
+  $('#fGo').hidden=gos.length<2&&!filters.go;
   if(filters.ga&&!gas.includes(filters.ga))filters.ga='';
   $('#fGa').innerHTML=`<option value="">Todos os GAs</option>`+gas.map(g=>`<option value="${esc(g)}"${g===filters.ga?' selected':''}>GA ${esc(g)}</option>`).join('');
   $('#fGa').hidden=gas.length<2&&!filters.ga;
@@ -2414,6 +2420,7 @@ function syncFilters(){
 }
 $('#fDia').addEventListener('change',e=>{filters.dia=+e.target.value;closePop();render()});
 $('#q').addEventListener('input',e=>{filters.q=e.target.value;render()});
+$('#fGo').addEventListener('change',e=>{filters.go=e.target.value;filters.ga='';syncFilters();render()});
 $('#fGa').addEventListener('change',e=>{filters.ga=e.target.value;render()});
 $('#fCluster').addEventListener('change',e=>{const v=e.target.value;if(v.startsWith('b:')){openBoard(v.slice(2));return}filters.grupo=v.slice(2);render()});
 
@@ -2441,7 +2448,7 @@ function openBoard(id){
   carregar(id);
   delete OUT[id];   // esta tabela pode ser editada agora: a soma guardada dela deixa de valer
   hist=[];fut=[];CC.clear();closePop();scrollHoje=true;
-  filters.q='';filters.ga='';filters.grupo='';filters.semana='';filters.dia=0;filters.onlyIssues=false;
+  filters.q='';filters.go='';filters.ga='';filters.grupo='';filters.semana='';filters.dia=0;filters.onlyIssues=false;
   $('#drawer').classList.remove('open');
   try{localStorage.setItem(NAVKEY,id)}catch(e){}
   syncFilters();render();renderNav();
