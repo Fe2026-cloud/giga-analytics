@@ -481,6 +481,7 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
     <button class="btn" id="alertas">Alertas <span class="chip" id="nAl" style="padding:0 7px">0</span></button>
     <button class="btn" id="regras">Regras</button>
     <button class="btn" id="csv">Exportar CSV</button>
+    <button class="btn" id="rhExp" title="Planilha no modelo do RH (ESCALA → BASE de folgas), com os técnicos do GO">Excel RH</button>
   </div>
   <div class="plantaoRow"><div class="plantao" id="plantao"></div></div>
   <div class="row">
@@ -535,6 +536,18 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
   </div>
   <div class="prev" id="gaPrev"></div>
   <div class="acts"><button class="btn" value="cancel" id="gaCancel">Cancelar</button><button class="btn pri" id="gaOk" value="ok">Aplicar</button></div>
+</form></dialog>
+
+<!-- exportar no modelo do RH -->
+<dialog id="dlgRh"><form method="dialog" id="fRh">
+  <h2>Excel no modelo do RH</h2>
+  <p class="hint">Gera a planilha "Modelo Escala 5x2" (abas BASE, INSTRUÇÕES e ESCALA) com todos os técnicos da hierarquia do GO, de todas as tabelas. A aba BASE já sai com as folgas convertidas.</p>
+  <div class="two">
+    <label>GO<select id="rhGo"></select></label>
+    <label>Período (dia 15 a dia 14)<select id="rhPer"></select></label>
+  </div>
+  <div class="prev" id="rhPrev"></div>
+  <div class="acts"><button class="btn" value="cancel" id="rhCancel">Cancelar</button><button class="btn" id="rhTodos" value="todos">Exportar todos os técnicos</button><button class="btn pri" id="rhOk" value="ok">Gerar Excel do GO</button></div>
 </form></dialog>
 
 <!-- lançar período -->
@@ -2719,6 +2732,142 @@ function toast(msg,undoable){
 }
 $('#toastUndo').addEventListener('click',()=>{undo();$('#toast').hidden=true});
 
+
+/* ================= exportar Excel no modelo do RH (ESCALA → BASE de folgas/DSR) ================= */
+const RH_FORMULA="_xlfn.LET(_xlpm.nomes,ESCALA!$A$3:$A$4991,_xlpm.datas,ESCALA!$B$2:$BD$2,_xlpm.grade,UPPER(TRIM(ESCALA!$B$3:$BD$4991&\"\")),_xlpm.dn,IF(ISNUMBER(_xlpm.datas),_xlpm.datas,0),_xlpm.ok,((ISNUMBER(SEARCH(\"DSR\",_xlpm.grade))+ISNUMBER(SEARCH(\"FOLGA\",_xlpm.grade)))>0)*(TRIM(_xlpm.nomes&\"\")<>\"\")*ISNUMBER(_xlpm.datas),_xlpm.seg,_xlpm.dn-WEEKDAY(_xlpm.dn,2)+1,_xlpm.dc,TRANSPOSE(_xlpm.dn),_xlpm.mesma,(TRANSPOSE(_xlpm.seg)=_xlpm.seg),_xlpm.antes,MMULT(_xlpm.ok,_xlpm.mesma*(_xlpm.dc<_xlpm.dn)),_xlpm.depois,MMULT(_xlpm.ok,_xlpm.mesma*(_xlpm.dc>_xlpm.dn)),_xlpm.tot,MMULT(_xlpm.ok,_xlpm.mesma*1),_xlpm.mud,IF(WEEKDAY(_xlpm.dn,2)=7,_xlpm.dn,IF(_xlpm.antes>0,_xlpm.dn,_xlpm.seg)),_xlpm.al,IF((_xlpm.tot>=3)*(_xlpm.depois=0),\"ÚLTIMA DE \"&_xlpm.tot&\" FOLGAS NA SEMANA\",\"\"),_xlpm.nm,_xlfn.TOCOL(IF(_xlpm.ok,UPPER(TRIM(_xlpm.nomes&\"\")),NA()),2),_xlpm.cm,_xlfn.TOCOL(IF(_xlpm.ok,_xlpm.mud,NA()),2),_xlpm.cd,_xlfn.TOCOL(IF(_xlpm.ok,_xlpm.dn,NA()),2),_xlpm.ca,_xlfn.TOCOL(IF(_xlpm.ok,_xlpm.al,NA()),2),IFERROR(_xlfn.HSTACK(_xlpm.nm,_xlpm.cm,_xlpm.cd,IF(_xlpm.cd,\"\"),_xlpm.ca),\"\"))";
+const RH_MAX=55;   // a fórmula da BASE lê as datas de B2 a BD2
+const xe=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const colL=n=>{let s='';n++;while(n){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};   // 0 → A
+const serial=ds=>{const [y,m,d]=ds.split('-').map(Number);return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5};
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=-1;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^-1)>>>0}
+function zipStore(files){   // [{n,d:string}] → Blob (sem compressão)
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  files.forEach(f=>{
+    const nm=enc.encode(f.n),dt=enc.encode(f.d),crc=crc32(dt),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,0,true);h.setUint16(12,0x21,true);
+    h.setUint32(14,crc,true);h.setUint32(18,dt.length,true);h.setUint32(22,dt.length,true);h.setUint16(26,nm.length,true);h.setUint16(28,0,true);
+    parts.push(h,nm,dt);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,0,true);c.setUint16(14,0x21,true);
+    c.setUint32(16,crc,true);c.setUint32(20,dt.length,true);c.setUint32(24,dt.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cen.push(c,nm);off+=30+nm.length+dt.length;
+  });
+  const tam=cen.reduce((s,x)=>s+x.byteLength,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,tam,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+/* texto de cada dia na aba ESCALA (o RH considera folga o que tiver "FOLGA" ou "DSR") */
+function rhTexto(c){
+  const sh=shiftOf(c.t);
+  if(sh)return `${sh.id} ${sh.ini}-${hm(endMin({...c,he:0}))}${c.sa?' SA':''}`;
+  return {F:'FOLGA',FE:'FÉRIAS',AF:'AFASTADO',BH:'BANCO DE HORAS',DO:'DAY OFF'}[c.t]||c.t||'';
+}
+/* mesma regra da fórmula da aba BASE */
+function rhBase(lin,datas){
+  const out=[];
+  lin.forEach(([nome,cel])=>{
+    const ok=cel.map(t=>/DSR|FOLGA/i.test(t)),seg=datas.map(ds=>iso(monday(parse(ds))));
+    ok.forEach((v,i)=>{if(!v)return;
+      let antes=0,depois=0,tot=0;ok.forEach((w,j)=>{if(w&&seg[j]===seg[i]){tot++;if(j<i)antes++;if(j>i)depois++}});
+      const dom=parse(datas[i]).getDay()===0;
+      out.push([nome.trim().toUpperCase(),serial(dom||antes?datas[i]:seg[i]),serial(datas[i]),tot>=3&&!depois?`ÚLTIMA DE ${tot} FOLGAS NA SEMANA`:'']);
+    });
+  });
+  return out;
+}
+function rhPlanilha(lin,datas){
+  const WDN=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+  const istr=(r,s,t)=>`<c r="${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(t)}</t></is></c>`;
+  const NS='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const ult=colL(datas.length);
+  // ESCALA
+  let e=`<row r="1">${datas.map((ds,i)=>istr(colL(i+1)+1,6,WDN[parse(ds).getDay()])).join('')}</row>`;
+  e+=`<row r="2">${istr('A2',7,'Colaborador ')}${datas.map((ds,i)=>`<c r="${colL(i+1)}2" s="8"><v>${serial(ds)}</v></c>`).join('')}</row>`;
+  lin.forEach(([nome,cel],k)=>{const r=k+3;e+=`<row r="${r}">${istr('A'+r,9,nome)}${cel.map((t,i)=>istr(colL(i+1)+r,/DSR|FOLGA/i.test(t)?11:10,t)).join('')}</row>`});
+  const escala=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><sheetPr><tabColor rgb="FFFFFF00"/></sheetPr><dimension ref="A1:${ult}${Math.max(2,lin.length+2)}"/><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="40" customWidth="1"/><col min="2" max="${datas.length+1}" width="16" customWidth="1"/></cols><sheetData>${e}</sheetData><pageMargins left="0.75" right="0.75" top="1" bottom="1" header="0.5" footer="0.5"/></worksheet>`;
+  // BASE (fórmula original + resultado já calculado)
+  const bs=rhBase(lin,datas),n=Math.max(1,bs.length);
+  let b=`<row r="1">${istr('A1',1,'NOME')}${istr('B1',1,'data mudança')}${istr('C1',1,'DATAFOLGA')}<c r="D1" s="1"/>${istr('E1',2,'ALERTA')}</row>`;
+  bs.forEach((x,k)=>{const r=k+2;
+    const a=k===0?`<c r="A2" t="str" cm="1"><f t="array" ref="A2:E${n+1}">${xe(RH_FORMULA)}</f><v>${xe(x[0])}</v></c>`:`<c r="A${r}" t="str"><v>${xe(x[0])}</v></c>`;
+    b+=`<row r="${r}">${a}<c r="B${r}" s="3"><v>${x[1]}</v></c><c r="C${r}" s="4"><v>${x[2]}</v></c><c r="D${r}" t="str"><v></v></c><c r="E${r}" s="5" t="str"><v>${xe(x[3])}</v></c></row>`});
+  if(!bs.length)b+=`<row r="2"><c r="A2" t="str" cm="1"><f t="array" ref="A2">${xe(RH_FORMULA)}</f><v></v></c></row>`;
+  const base=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><dimension ref="A1:E${n+1}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="40" customWidth="1"/><col min="2" max="3" width="14" customWidth="1"/><col min="4" max="4" width="3" customWidth="1"/><col min="5" max="5" width="32" customWidth="1"/></cols><sheetData>${b}</sheetData><conditionalFormatting sqref="A2:E200000"><cfRule type="expression" dxfId="0" priority="1"><formula>$E2&lt;&gt;""</formula></cfRule></conditionalFormatting><pageMargins left="0.75" right="0.75" top="1" bottom="1" header="0.5" footer="0.5"/></worksheet>`;
+  // INSTRUÇÕES
+  const INS=[[12,'MODELO – CONVERSÃO DA ESCALA EM BASE DE FOLGAS (DSR)'],[0,''],[13,'COMO USAR'],[0,'1. Abra a planilha de escala recebida.'],[0,'2. Na aba ESCALA, apague os dados antigos (não exclua nem renomeie a aba, só o conteúdo).'],[0,'3. Edite a escala a partir da célula A2: linha 2 = datas (a partir de B2); coluna A = nome; linha 2 em diante = colaboradores.'],[0,'4. A aba BASE converte sozinha no modelo de importação NOME | data mudança | DATAFOLGA (colunas A a C). Coluna E = ALERTA, para conferência.'],[0,'   Capacidade: até 5.000 colaboradores e 62 dias (colunas B a BK). Não digite nada na BASE abaixo do cabeçalho.'],[0,''],[13,'REGRAS'],[0,'• Entram na base os dias que contêm "DSR" ou "FOLGA" (maiúscula/minúscula tanto faz).'],[0,'• Folga/DSR no DOMINGO: DATA MUDANÇA = a própria data do domingo.'],[0,'• DATA MUDANÇA da 1ª folga da semana = SEGUNDA-FEIRA daquela semana (semana de segunda a domingo).'],[0,'• Se já houver folga antes na mesma semana, a DATA MUDANÇA das próximas = a própria data da folga.']];
+  const instr=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="120" customWidth="1"/></cols><sheetData>${INS.map(([s,t],k)=>`<row r="${k+1}">${istr('A'+(k+1),s,t)}</row>`).join('')}</sheetData><pageMargins left="0.75" right="0.75" top="1" bottom="1" header="0.5" footer="0.5"/></worksheet>`;
+  const font=(o)=>`<font>${o.b?'<b/>':''}<sz val="${o.sz||11}"/><color ${o.c?`rgb="${o.c}"`:'theme="1"'}/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>`;
+  const fonts=[{},{b:1,c:'FF000000'},{b:1,c:'FFFFFFFF'},{sz:10},{b:1,c:'FF9C0006'},{b:1,c:'FF808080'},{c:'FF808080'},{b:1,c:'FFC00000'},{b:1,sz:14,c:'FF1F3864'},{b:1}];
+  const xf=(f,fi,bd,nf,al)=>`<xf numFmtId="${nf||0}" fontId="${f}" fillId="${fi||0}" borderId="${bd||0}" xfId="0"${nf?' applyNumberFormat="1"':''} applyFont="1"${fi?' applyFill="1"':''}${bd?' applyBorder="1"':''}${al?` applyAlignment="1"><alignment ${al}/></xf>`:'/>'}`;
+  const C='horizontal="center" vertical="center"';
+  const xfs=[xf(0),xf(1,0,0,0,'horizontal="center"'),xf(5,0,0,0,'horizontal="center"'),xf(6,0,0,14,'horizontal="center"'),xf(0,0,0,14,'horizontal="center"'),xf(7,0,0,0,'horizontal="center"'),
+    xf(0,0,0,0,C),xf(2,2,0,0,C),xf(2,2,0,164,C),xf(3,0,1,0,'vertical="center"'),xf(0,0,1,0,C+' wrapText="1"'),xf(4,3,1,0,C+' wrapText="1"'),xf(8),xf(9)];
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="[$-416]d\\-mmm;@"/></numFmts><fonts count="${fonts.length}">${fonts.map(font).join('')}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="1"><dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs></styleSheet>`;
+  const metadata='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>';
+  const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  return zipStore([
+    {n:'[Content_Types].xml',d:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/></Types>'},
+    {n:'_rels/.rels',d:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {n:'xl/workbook.xml',d:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><bookViews><workbookView activeTab="2"/></bookViews><sheets><sheet name="BASE" sheetId="3" r:id="rId1"/><sheet name="INSTRUÇÕES" sheetId="1" r:id="rId2"/><sheet name="ESCALA" sheetId="2" r:id="rId3"/></sheets><calcPr calcId="191028" fullCalcOnLoad="1"/></workbook>`},
+    {n:'xl/_rels/workbook.xml.rels',d:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${R}/worksheet" Target="worksheets/sheet3.xml"/><Relationship Id="rId4" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId5" Type="${R}/sheetMetadata" Target="metadata.xml"/></Relationships>`},
+    {n:'xl/worksheets/sheet1.xml',d:base},{n:'xl/worksheets/sheet2.xml',d:instr},{n:'xl/worksheets/sheet3.xml',d:escala},
+    {n:'xl/styles.xml',d:styles},{n:'xl/metadata.xml',d:metadata}
+  ]);
+}
+/* técnicos de um GO em todas as tabelas (menos Gestores), com o texto de cada dia */
+function rhColetar(go,datas){
+  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'),sv={B,S,byId},lin=[];
+  try{
+    if(S)save();
+    ids.forEach(id=>{carregar(id);CC.clear();
+      ativos().filter(p=>!go||(p.go||'')===go).sort((a,b)=>(a.ga||'').localeCompare(b.ga||'')||a.nome.localeCompare(b.nome))
+        .forEach(p=>lin.push([p.nome,datas.map(ds=>rhTexto(cellI(p,ds))),p.ga||'']));
+    });
+  }finally{B=sv.B;S=sv.S;byId=sv.byId;CC.clear()}
+  return lin;
+}
+const rhNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ewerton/g,'everton').replace(/[^a-z]/g,'');
+function rhGos(){
+  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'),s=new Set();
+  ids.forEach(id=>{let l=null;if(id===B.id)l=S.people;else{try{const o=JSON.parse(localStorage.getItem(boardKey(id))||'null');if(o&&Array.isArray(o.people))l=o.people}catch(e){}l=l||boardPeople(id)}l.forEach(p=>{if(p.go&&!isVaga(p))s.add(p.go)})});
+  return [...s].sort((a,b)=>a.localeCompare(b));
+}
+function rhMeuGo(gos){   // GO logado (pelo e-mail: everton.carassoli → Everton Xavier Carassoli)
+  const nv=window.NUVEM;if(!nv||!nv.email)return '';
+  const tk=nv.email.split('@')[0].split(/[._-]/).map(rhNorm).filter(x=>x.length>2);
+  return tk.length?gos.find(g=>tk.every(t=>rhNorm(g).includes(t)))||'':'';
+}
+$('#rhExp').addEventListener('click',()=>{
+  const gos=rhGos(),meu=rhMeuGo(gos),admin=window.NUVEM&&NUVEM.acesso&&NUVEM.acesso.papel==='admin';
+  $('#rhGo').innerHTML=(meu&&!admin?'':'<option value="">Todos os GOs</option>')+gos.filter(g=>!meu||admin||g===meu).map(g=>`<option value="${esc(g)}"${g===meu?' selected':''}>${esc(g)}</option>`).join('');
+  $('#rhGo').disabled=!!meu&&!admin;
+  // períodos fixos do RH: dia 15 de um mês até dia 14 do mês seguinte
+  const pers=[],hj=hojeS();
+  for(let d=new Date(2026,11,15);iso(d)<=FIM_S;d=new Date(d.getFullYear(),d.getMonth()+1,15)){const de=iso(d),a=new Date(d.getFullYear(),d.getMonth()+1,14),ate=iso(a)>FIM_S?FIM_S:iso(a);pers.push([de,ate])}
+  const cur=pers.filter(x=>x[0]<=hj).pop()||pers[0];
+  $('#rhPer').innerHTML=pers.map(([de,ate])=>`<option value="${de}|${ate}"${de===cur[0]?' selected':''}>${br(de)}/${de.slice(0,4)} a ${br(ate)}/${ate.slice(0,4)}</option>`).join('');
+  rhPrev();$('#dlgRh').showModal();
+});
+function rhPrev(){
+  const [de,ate]=$('#rhPer').value.split('|'),n=Math.round((parse(ate)-parse(de))/864e5)+1;
+  $('#rhPrev').textContent=`${n} dias · ${br(de)} a ${br(ate)}`;
+}
+$('#rhPer').addEventListener('change',rhPrev);
+$('#rhCancel').addEventListener('click',()=>$('#dlgRh').close());
+$('#fRh').addEventListener('submit',e=>{
+  if(e.submitter&&!['ok','todos'].includes(e.submitter.value))return;
+  const [de,ate]=$('#rhPer').value.split('|'),go=e.submitter&&e.submitter.value==='todos'?'':$('#rhGo').value,datas=[];
+  for(let d=parse(de);iso(d)<=ate;d=addD(d,1))datas.push(iso(d));
+  if(!datas.length||datas.length>RH_MAX)return;
+  const atual=B.id,lin=rhColetar(go,datas);
+  openBoard(atual);
+  if(!lin.length){toast('Nenhum técnico encontrado para esse GO.');return}
+  const blob=rhPlanilha(lin,datas),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=`Escala 5x2 - ${go?go.split(' ')[0]+' '+go.split(' ').slice(-1)[0]:'todos os técnicos'} - ${de.slice(8)}-${de.slice(5,7)} a ${ate.slice(8)}-${ate.slice(5,7)}.xlsx`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast(`Excel gerado com ${lin.length} técnicos.`);
+});
 
 /* ================= tema ================= */
 const mqDark=window.matchMedia('(prefers-color-scheme: dark)');
