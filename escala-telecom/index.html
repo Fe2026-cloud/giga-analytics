@@ -2758,11 +2758,7 @@ function zipStore(files){   // [{n,d:string}] → Blob (sem compressão)
   return new Blob([...parts,...cen,e],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 /* texto de cada dia na aba ESCALA (o RH considera folga o que tiver "FOLGA" ou "DSR") */
-function rhTexto(c){
-  const sh=shiftOf(c.t);
-  if(sh)return `${sh.id} ${sh.ini}-${hm(endMin({...c,he:0}))}${c.sa?' SA':''}`;
-  return {F:'FOLGA',FE:'FÉRIAS',AF:'AFASTADO',BH:'BANCO DE HORAS',DO:'DAY OFF'}[c.t]||c.t||'';
-}
+function rhTexto(c){return c&&c.t==='F'?'FOLGA':''}   // o RH só quer os dias de folga; os demais ficam em branco
 /* mesma regra da fórmula da aba BASE */
 function rhBase(lin,datas){
   const out=[];
@@ -2784,7 +2780,7 @@ function rhPlanilha(lin,datas){
   // ESCALA
   let e=`<row r="1">${datas.map((ds,i)=>istr(colL(i+1)+1,6,WDN[parse(ds).getDay()])).join('')}</row>`;
   e+=`<row r="2">${istr('A2',7,'Colaborador ')}${datas.map((ds,i)=>`<c r="${colL(i+1)}2" s="8"><v>${serial(ds)}</v></c>`).join('')}</row>`;
-  lin.forEach(([nome,cel],k)=>{const r=k+3;e+=`<row r="${r}">${istr('A'+r,9,nome)}${cel.map((t,i)=>istr(colL(i+1)+r,/DSR|FOLGA/i.test(t)?11:10,t)).join('')}</row>`});
+  lin.forEach(([nome,cel],k)=>{const r=k+3;e+=`<row r="${r}">${istr('A'+r,9,nome)}${cel.map((t,i)=>t?istr(colL(i+1)+r,11,t):`<c r="${colL(i+1)+r}" s="10"/>`).join('')}</row>`});
   const escala=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><sheetPr><tabColor rgb="FFFFFF00"/></sheetPr><dimension ref="A1:${ult}${Math.max(2,lin.length+2)}"/><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="40" customWidth="1"/><col min="2" max="${datas.length+1}" width="16" customWidth="1"/></cols><sheetData>${e}</sheetData><pageMargins left="0.75" right="0.75" top="1" bottom="1" header="0.5" footer="0.5"/></worksheet>`;
   // BASE (fórmula original + resultado já calculado)
   const bs=rhBase(lin,datas),n=Math.max(1,bs.length);
