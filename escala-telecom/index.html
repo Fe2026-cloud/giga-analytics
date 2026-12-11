@@ -149,6 +149,9 @@ tr.grp td em{font-style:normal;font-weight:400;color:var(--muted)}
 td.c{min-width:34px;width:34px;height:30px;text-align:center;position:relative;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);font-weight:700;font-size:11px;cursor:pointer;user-select:none}
 td.c[data-t=T1]{background:var(--T1-bg);color:var(--T1-fg)}
 td.c[data-t=T2]{background:var(--T2-bg);color:var(--T2-fg)}
+:root{--T3-bg:#0E7C86;--T3-fg:#FFFFFF;--T4-bg:#F2B33D;--T4-fg:#3A2500}   /* Assistentes: meio período e treinamento */
+td.c[data-t=T3]{background:var(--T3-bg);color:var(--T3-fg)}
+td.c[data-t=T4]{background:var(--T4-bg);color:var(--T4-fg)}
 td.c[data-t=F]{background:var(--F-bg);color:var(--F-fg);font-weight:500}
 td.c[data-t=FE]{background:var(--FE-bg);color:var(--FE-fg)}
 td.c[data-t=BH]{background:#FFD97A;color:#4A3200}
@@ -740,9 +743,10 @@ try{CONT=JSON.parse(localStorage.getItem(CONTKEY)||'{}')||{}}catch(e){CONT={}}
 const saveCont=()=>{try{localStorage.setItem(CONTKEY,JSON.stringify(CONT))}catch(e){}};
 
 const defSettings=()=>{const d=defSettings0();if(B.motor==='field'&&B.cfg)Object.assign(d,JSON.parse(JSON.stringify(B.cfg)));return d};
-const ehGestor=()=>B.motor==='gestor';
-const abert=id=>ehGestor()&&id==='T2';   // Gestores: abertura, sem horário
-const defSettings0=()=>ehGestor()?{motor:'gestor',minSA:0,maxBlock:7,saShift:'T1',saJanela:'conforme a escala',domAutoSA:false,maxHE:2,inter:11,maxConsec:7,jornada:'08:00',intervalo:'01:00',domOff:0,minT1:0,minT2:0,minT1Dom:0,minT2Dom:0,
+const ehGestor=()=>B.motor==='gestor'||B.motor==='assist';   // assist = Assistentes: mesma lógica manual dos gestores
+const abert=id=>B.motor==='gestor'&&id==='T2';   // Gestores: abertura, sem horário
+const defSettings0=()=>B.motor==='assist'?{motor:'assist',minSA:0,maxBlock:7,saShift:'T1',saJanela:'',domAutoSA:false,maxHE:2,inter:11,maxConsec:7,jornada:'08:24',intervalo:'01:00',domOff:0,minT1:0,minT2:0,minT1Dom:0,minT2Dom:0,
+  shifts:[{id:'T1',nome:'Normal 09h',ini:'09:00'},{id:'T2',nome:'Normal 08h',ini:'08:00'},{id:'T3',nome:'Meio período',ini:'08:00',fim:'14:00'},{id:'T4',nome:'Treinamento',ini:'08:00',fim:'14:00'}]}:ehGestor()?{motor:'gestor',minSA:0,maxBlock:7,saShift:'T1',saJanela:'conforme a escala',domAutoSA:false,maxHE:2,inter:11,maxConsec:7,jornada:'08:00',intervalo:'01:00',domOff:0,minT1:0,minT2:0,minT1Dom:0,minT2Dom:0,
   shifts:[{id:'T1',nome:'Normal',ini:'08:00'},{id:'T2',nome:'Abertura',ini:'07:00'}]}:B.motor==='rede'?Object.assign({
   motor:'rede',minSA:2,maxBlock:5,saShift:'T1',saJanela:'19:24–23:59 e 00:01–06:00',domAutoSA:false,
   maxHE:2,inter:11,maxConsec:5,jornada:'08:24',intervalo:'01:00',
@@ -771,7 +775,8 @@ const shiftOf=id=>S.settings.shifts.find(s=>s.id===id);
 const isWork=c=>!!shiftOf(c.t);
 const startMin=c=>tmin(shiftOf(c.t).ini);
 const shiftLen=()=>tmin(S.settings.jornada)+tmin(S.settings.intervalo);
-const endMin=c=>startMin(c)+shiftLen()+c.he*60;
+const fimSh=sh=>sh&&sh.fim?tmin(sh.fim):null;
+const endMin=c=>(fimSh(shiftOf(c.t))??(startMin(c)+shiftLen()))+c.he*60;
 const sid=i=>S.settings.shifts[i].id;
 
 /* ---------- Rede Externa: quem entra de sobreaviso folga na véspera (sem passar de 5 dias seguidos) ----------
@@ -946,7 +951,7 @@ function aplicarRodizioField(desde,soGrupo){
 /* GA de plantão de cada frente na semana, lido da aba Gestores (regras em GA_ROD) */
 function gaPlantao(seg){
   if(typeof GA_ROD==='undefined')return [];
-  let o=null;try{o=ehGestor()?S:JSON.parse(localStorage.getItem(boardKey('ge'))||'null')}catch(e){}
+  let o=null;try{o=B.id==='ge'?S:JSON.parse(localStorage.getItem(boardKey('ge'))||'null')}catch(e){}
   const dias=[0,1,2,3,4,5,6].map(i=>iso(addD(parse(seg),i)));
   return GA_ROD.map(r=>{
     if(!o||!o.grid||!o.people)return [r.rot,''];
@@ -2047,6 +2052,7 @@ function renderChips(){
   $('#nAl').textContent=V.issues.length;$('#alertas').classList.toggle('alert',V.issues.length>0);
   const rule=t=>`<span class="chip rule">${t}</span>`;
   const st2=(n,label)=>`<span class="chip ${n?'bad':'ok'}"><i>${n}</i> ${label}</span>`;
+  if(B.motor==='assist'){$('#chips').innerHTML=rule('Escala dos assistentes')+rule('Feriado = folga');return}
   if(ehGestor()){$('#chips').innerHTML=rule('Escala dos gestores de área')+rule('SA = sobreaviso')+rule('AC = acionamento')+rule('Abert. = abertura');return}
   $('#chips').innerHTML=
     rule('5x2')+rule('Interjornada ≥ '+fmtH(st.inter))+rule('HE ≤ '+fmtH(st.maxHE)+'/dia')+(st.minSA?rule('SA ≥ '+st.minSA+'/dia'):'')+(B.frente==='re'?rule('Folga na véspera do SA')+rule('SA no domingo = folga'):'')+(B.motor==='field'?rule(B.id==='ls'?'Domingo: 2 trabalhando':'Domingo: até 30% do cluster (Vale: 1)')+rule('Sábado: 70% do cluster')+rule('Turno único: T1')+rule('Folgas rotativas'):'')+
@@ -2054,7 +2060,7 @@ function renderChips(){
 }
 function renderLegend(){
   const st=S.settings;
-  $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${abert(s.id)?'Abert.':s.id}</i>${esc(s.nome)}${abert(s.id)?'':' '+s.ini+'–'+hm(tmin(s.ini)+shiftLen())}</span>`).join('')+
+  $('#legend').innerHTML=st.shifts.filter(s=>!(ehField()&&s.id===sid(1))).map(s=>`<span><i class="sw" style="background:var(--${s.id}-bg);color:var(--${s.id}-fg)">${abert(s.id)?'Abert.':s.id}</i>${esc(s.nome)}${abert(s.id)?'':' '+s.ini+'–'+(s.fim||hm(tmin(s.ini)+shiftLen()))}</span>`).join('')+
    `<span><i class="sw" style="background:var(--F-bg);color:var(--F-fg)">F</i>Folga</span>`+
    `<span><i class="sw" style="background:var(--feriado);color:#fff;font-size:9px">★</i>Feriado (claro = ponto facultativo)</span>`+
    `<span><i class="sw" style="background:#FFD97A;color:#4A3200">BH</i>Banco de horas</span>`+`<span><i class="sw" style="background:#CDB8FF;color:#2B1466">DO</i>Day OFF</span>`+
@@ -2088,7 +2094,7 @@ function openCellPop(td){
   document.querySelectorAll('td.sel').forEach(e=>e.classList.remove('sel'));td.classList.add('sel');
   const mk=V.mark.get(pid+'|'+ds);
   let h=`<h3>${esc(p.nome)}</h3><div class="sub">${WD[parse(ds).getDay()]}, ${br(ds)}/${ds.slice(0,4)}</div><div class="grid g3">`;
-  st.shifts.filter(sh=>!(ehField()&&sh.id===sid(1))).forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${abert(sh.id)?'Abert.':esc(sh.nome)}</b><small>${abert(sh.id)?'Abertura':sh.ini+'–'+hm(tmin(sh.ini)+shiftLen())}</small></button>`});
+  st.shifts.filter(sh=>!(ehField()&&sh.id===sid(1))).forEach(sh=>{h+=`<button class="opt${c.t===sh.id?' on':''}" data-a="t" data-v="${sh.id}"><b>${abert(sh.id)?'Abert.':esc(sh.nome)}</b><small>${abert(sh.id)?'Abertura':sh.ini+'–'+(sh.fim||hm(tmin(sh.ini)+shiftLen()))}</small></button>`});
   h+=`<span></span>`;
   Object.entries(OFF).forEach(([k,v])=>{h+=`<button class="opt${c.t===k?' on':''}" data-a="t" data-v="${k}"><b>${k}</b><small>${v}</small></button>`});
   h+='</div>';
@@ -2432,7 +2438,7 @@ function renderNav(){
   $('#frenteTitulo').textContent=(REGIONAIS.length>1?rg.nome+' · ':'')+fr.nome;$('#cidTitulo').textContent=B.nome;
   document.title=`Escala · ${B.nome}`;
   const total=f=>f.boards.reduce((n,id)=>n+(id===B.id?ativos().length:boardPeople(id).filter(p=>!isVaga(p)).length),0);
-  $('#frentes').innerHTML=rg.frentes.map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} ${f.id==='ge'?'gestores':'técnicos'}</small></button>`).join('');
+  $('#frentes').innerHTML=rg.frentes.map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} ${f.id==='ge'?'gestores':f.id==='as'?'assistentes':'técnicos'}</small></button>`).join('');
 
 }
 function savedCount(id){
@@ -2516,7 +2522,7 @@ let gaGO={};   // GA -> GO mais comum, olhando todas as tabelas
 function gaMapa(){
   const cont={};
   Object.keys(BOARDS).forEach(id=>{
-    if(id==='ge')return;
+    if(id==='ge'||id==='as')return;
     let l=null;
     if(id===B.id)l=S.people;
     else{try{const o=JSON.parse(localStorage.getItem(boardKey(id)));if(o&&Array.isArray(o.people))l=o.people}catch(e){}l=l||boardPeople(id)}
@@ -2544,7 +2550,7 @@ function gaPreview(){
     :(trocar?'Escolha dois GAs diferentes.':'Marque os técnicos e escolha o novo GA.');
 }
 $('#trocaGa').addEventListener('click',()=>{
-  if(B.id==='ge'){toast('Abra uma tabela de técnicos para trocar o GA.');return}
+  if(B.id==='ge'||B.id==='as'){toast('Abra uma tabela de técnicos para trocar o GA.');return}
   gaGO=gaMapa();
   const por={};S.people.forEach(p=>{(por[p.ga||'']=por[p.ga||'']||[]).push(p)});
   const daqui=Object.keys(por).filter(Boolean).sort((a,b)=>a.localeCompare(b));
@@ -2820,7 +2826,7 @@ function rhPlanilha(lin,datas){
 }
 /* técnicos de um GO em todas as tabelas (menos Gestores), com o texto de cada dia */
 function rhColetar(go,datas){
-  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'),sv={B,S,byId},lin=[];
+  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'&&id!=='as'),sv={B,S,byId},lin=[];
   try{
     if(S)save();
     ids.forEach(id=>{carregar(id);CC.clear();
@@ -2832,7 +2838,7 @@ function rhColetar(go,datas){
 }
 const rhNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ewerton/g,'everton').replace(/[^a-z]/g,'');
 function rhGos(){
-  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'),s=new Set();
+  const ids=FRENTES.flatMap(f=>f.boards).filter(id=>id!=='ge'&&id!=='as'),s=new Set();
   ids.forEach(id=>{let l=null;if(id===B.id)l=S.people;else{try{const o=JSON.parse(localStorage.getItem(boardKey(id))||'null');if(o&&Array.isArray(o.people))l=o.people}catch(e){}l=l||boardPeople(id)}l.forEach(p=>{if(p.go&&!isVaga(p))s.add(p.go)})});
   return [...s].sort((a,b)=>a.localeCompare(b));
 }
