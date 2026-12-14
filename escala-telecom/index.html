@@ -707,6 +707,8 @@ const OFF={F:'Folga',FF:'Folga de feriado',BH:'Banco de horas',DO:'Day OFF',FE:'
 /* FF = folga de feriado: não conta entre as 2 folgas da semana (vem além delas) */
 const ehAusente=t=>t==='FE'||t==='AF'||t==='BH'||t==='DO'||t==='FF';
 const NAVKEY='escala-nav';
+/* abas que ficam guardadas (alimentam o plantonista da semana) mas não aparecem na barra de tabelas; para abrir uma delas use ?tabela=<id> */
+const ABA_OCULTA=['ge'];
 /* ---------- feriados: nacionais, SP (estadual), pontos facultativos e municipais (cadastrados em Regras) ---------- */
 const FERKEY='escala-feriados';
 let FER_TXT='';try{FER_TXT=localStorage.getItem(FERKEY)||''}catch(e){}
@@ -2441,7 +2443,7 @@ function renderNav(){
   $('#frenteTitulo').textContent=(REGIONAIS.length>1?rg.nome+' · ':'')+fr.nome;$('#cidTitulo').textContent=B.nome;
   document.title=`Escala · ${B.nome}`;
   const total=f=>f.boards.reduce((n,id)=>n+(id===B.id?ativos().length:boardPeople(id).filter(p=>!isVaga(p)).length),0);
-  $('#frentes').innerHTML=rg.frentes.map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} ${f.id==='ge'?'gestores':f.id==='as'?'assistentes':'técnicos'}</small></button>`).join('');
+  $('#frentes').innerHTML=rg.frentes.filter(f=>!ABA_OCULTA.includes(f.id)).map(f=>`<button class="frente${f.id===B.frente?' on':''}" data-f="${f.id}">${esc(f.nome)}<small>${total(f)} ${f.id==='ge'?'gestores':f.id==='as'?'assistentes':'técnicos'}</small></button>`).join('');
 
 }
 function savedCount(id){
@@ -2907,7 +2909,9 @@ setInterval(viraDia,60000);document.addEventListener('visibilitychange',()=>{if(
 function init(){
   document.body.classList.toggle('ro',RO);
   let id='gj';try{id=localStorage.getItem(NAVKEY)||'gj'}catch(e){}
-  const q=(location.search.match(/[?&]tabela=(\w+)/)||[])[1];if(q&&BOARDS[q])id=q;
+  const q=(location.search.match(/[?&]tabela=(\w+)/)||[])[1];
+  if(ABA_OCULTA.includes(id)&&!(q&&BOARDS[q])){id=FRENTES.flatMap(f=>f.boards).find(x=>!ABA_OCULTA.includes(x))||id}   // não abre uma aba escondida
+  if(q&&BOARDS[q])id=q;
   try{localStorage.setItem('escala-probe','1');localStorage.removeItem('escala-probe')}catch(e){saveState.ok=false}
   S=null;openBoard(id);showSave();
 }
