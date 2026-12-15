@@ -575,6 +575,7 @@ body::after{content:'Desenvolvido por Fellipe Gomes Andrade';position:fixed;righ
 <dialog id="dlgPerson"><form method="dialog" id="fPerson">
   <h2 id="pdTitle">Colaborador</h2>
   <label>Nome<input type="text" id="pdNome" required></label>
+  <label id="pdGrupoBox">Cidade / equipe<select id="pdGrupo"></select></label>
   <div class="three">
     <label>Telefone do técnico<input type="text" id="pdTel" placeholder="(13) 9 0000-0000" inputmode="tel"></label>
     <label>Micro área<input type="text" id="pdMicro" placeholder="Ex.: Vicente de Carvalho"></label>
@@ -2584,6 +2585,13 @@ function openPerson(pid){
   const ga=p?p.ga||'':(filters.ga||(S.people[0]&&S.people[0].ga)||''),go=p?p.go||'':(S.people[0]&&S.people[0].go)||'';
   const gg=p&&p.gg||GG_PADRAO;$('#pdGg').value=gg;$('#pdGgTel').value=CONT[gg]||'';
   $('#pdGa').value=ga;$('#pdGo').value=go;$('#pdGaTel').value=CONT[ga]||'';$('#pdGoTel').value=CONT[go]||'';
+  {   // cidade/equipe: pessoa nova precisa de uma, senão não aparece no cluster certo
+    const gr=[...new Set(S.people.map(x=>x.grupo).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    $('#pdGrupoBox').hidden=!gr.length;
+    $('#pdGrupo').innerHTML=(p?'':'<option value="">Igual à da maioria do GA</option>')+gr.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('');
+    $('#pdGrupo').value=p?(p.grupo||''):(filters.grupo&&gr.includes(filters.grupo)?filters.grupo:'');
+    $('#pdGrupo').disabled=!!p;   // para mudar a cidade de quem já existe, use as outras ferramentas
+  }
   const all=k=>[...new Set([].concat(...Object.keys(BOARDS).map(id=>id===B.id?S.people:boardPeople(id))).map(x=>x[k]).filter(Boolean))].sort();
   $('#dlGa').innerHTML=all('ga').map(g=>`<option value="${esc(g)}">`).join('');
   $('#dlGo').innerHTML=all('go').map(g=>`<option value="${esc(g)}">`).join('');
@@ -2687,6 +2695,10 @@ $('#fPerson').addEventListener('submit',e=>{
   if(novo){
     p={id:Math.max(0,...S.people.map(x=>x.id))+1,cidade:B.nome,area:B.area,regional:S.people[0]?S.people[0].regional:'',tag:'',status:'Ativo'};
     S.people.push(p);byId.set(p.id,p);
+    // cidade/equipe: a escolhida; se ficou em "igual ao GA", a mais comum entre os colegas desse GA
+    let g=$('#pdGrupo').value;
+    if(!g&&ga){const c={};S.people.forEach(x=>{if(x!==p&&x.ga===ga&&x.grupo)c[x.grupo]=(c[x.grupo]||0)+1});g=Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||''}
+    if(g){p.grupo=g;if(S.people.filter(x=>x!==p&&x.grupo).every(x=>x.area===x.grupo))p.area=g}   // nesta tabela a área repete o grupo
   }
   const eraVaga=!novo&&isVaga(p),eraSoT1=!!p.soT1;
   Object.assign(p,{nome,tel:$('#pdTel').value.trim(),micro:$('#pdMicro').value.trim(),placa:$('#pdPlaca').value.trim().toUpperCase(),ga,go,gestorArea:ga});
